@@ -1,0 +1,1 @@
+const fs=require('fs');fs.writeFileSync('../outputs/Vesper.html',fs.readFileSync('game','utf8').replace('/*LIB*/',()=>fs.readFileSync('three.js','utf8')+'\n/*'+fs.readFileSync('license.txt','utf8')+'*/'))

@@ -1,0 +1,42 @@
+VESPER    /    GOUACHE 6.0
+Windows x64 • Partie solo contre l’IA • Interface en anglais
+
+Extrais tout le dossier puis ouvre Play Vesper.cmd. Le moteur Godot est inclus.
+Edit Vesper.cmd ouvre le projet Godot. Les fichiers .blend dans Blender sont les sources des modèles 3D.
+
+CARTE ET OBJECTIFS
+Le haut de la minicarte pointe vers la base ennemie. La flèche blanche indique ton regard. Le centre est le trajet des convois. Les deux rues latérales permettent de contourner le front, de rejoindre la tour ennemie et de capturer des bonus. Depuis le départ, recule jusqu’à la première intersection ou franchis la passerelle du milieu.
+À l’ouest (M), affronte Oracle à Meridian. La capture procure 12 PV et 1,7 point de charge par seconde.
+À l’est (C), élimine Kiln à Crucible. La capture neutralise l’armure de l’objectif et ajoute un renfort lourd à chaque vague alliée.
+Après avoir vaincu un gardien, reste deux secondes dans le cercle. Tu gagnes 390 couronnes et le bonus reste actif 52 secondes. Les deux effets peuvent se cumuler. Les gardiens reviennent ensuite.
+
+RÉGLAGES
+Appuie sur Échap pendant la partie. Les flèches gauche et droite règlent la sensibilité de la souris. Haut et bas modifient le champ de vision vertical. F6 réduit les mouvements de caméra et F7 alterne entre fluidité et détails graphiques. Tes choix sont enregistrés localement.
+
+DÉPLACEMENTS
+Pour courir le long d’un mur, saute en diagonale contre la façade et maintiens Espace. Relâche puis rappuie pour rebondir. Les cercles avec chevrons des rues latérales te propulsent sur les hauteurs.
+ZQSD sur AZERTY, WASD sur QWERTY. Oriente la vue avec la souris.
+Espace pour sauter, puis une deuxième pression pour le double saut.
+Pour monter sur le tram ou sur une passerelle, avance vers le bord en maintenant Espace.
+Pour rebondir sur un mur, appuie de nouveau sur Espace à son contact.
+C en pleine course pour glisser. Saute pendant la glissade pour conserver ton élan.
+Maj pour une esquive directionnelle, y compris en l’air. Observe les projectiles rouges et décale-toi après le tir. Un tram peut aussi te servir de couverture.
+
+COMBAT
+Clic gauche ou Ctrl pour tirer, clic droit pour viser, R pour recharger et V pour frapper.
+A sur AZERTY ou Q sur QWERTY pour l’attaque spéciale. E pour la seconde capacité. F pour l’ultime.
+B ouvre la boutique et suspend le combat. Échap pour la pause. F11 pour le plein écran.
+
+PREMIÈRE PARTIE
+Commence avec Rook en Story. Achète Hellfire pour 400 couronnes. Les trois premières montées de rang donnent chacune un choix de maîtrise dans la boutique. Clique sur un objet équipé pour récupérer 75 % de son prix.
+Accompagne les soldats turquoise jusqu’à la tour rouge. Un allié à moins de 19 m de l’objectif neutralise son armure. Tire à moins de 18 m. Après la tour, détruis le cœur. Quand Hex vise ta position, sors du cercle puis saute par-dessus l’onde.
+À l’ouest, récupère 285 couronnes sur la passerelle. À l’est, récupère des soins et de la charge d’ultime. Les bonus reviennent après 33 secondes.
+
+ENCHAÎNEMENTS
+Rook • Absorbe les tirs avec E puis lance ton cône en sautant. Tire sur les ennemis marqués. Avec F, attire un groupe dans le vortex. Tire pour accumuler de la chaleur et rappuie sur F pour déclencher l’explosion avant leur fuite.
+Wisp • Marque un groupe avec la chaîne. E consomme les marques pour te soigner et accélérer le retour de la chaîne. Sous ultime, garde le tir enfoncé et utilise F jusqu’à trois fois pour traverser les rangs ennemis.
+Vicar • Étourdis et marque la vague, puis vise les points faibles pour prolonger la marque. E crée une zone de soin et accélère la recharge. Avec F, vise successivement trois zones en huit secondes. Anticipe les déplacements, les frappes sont retardées.
+
+
+
+

@@ -1,0 +1,34 @@
+VESPER    /    GOUACHE 6.0
+Windows x64  •  Godot 4.8
+
+Extract the entire archive. Double-click Play Vesper.cmd. Keep the two folders beside the launchers.
+Edit Vesper.cmd opens the source project. The street, characters, and HUD are assembled at runtime. Press F6 on main.tscn or F5 in the editor.
+
+CROSSROADS
+Two outer streets flank the main convoy route. Defeat Oracle in the west or Kiln in the east. Stand inside their circle for two seconds to gain 390 crowns and a 52-second bonus. Meridian restores health and ultimate charge. Crucible disables armor and adds an allied heavy per wave.
+Hold Space while moving diagonally against a tall wall to ride it. Jump again to kick away. Step on a chevron pad to launch upward.
+Pause and use the arrow keys to adjust sensitivity and field of view. F6 toggles camera motion and F7 switches the graphics preset.
+
+FIRST MATCH
+Choose Rook on Story or Standard. Press B and buy Hellfire for 400 crowns. The exchange pauses combat. Your first three rank increases grant mastery points. Click one of two upgrades in each row. Your choices last until the end of the run. Click equipped relics to sell them for 75%.
+
+Stay with the turquoise sentinels. An escort inside 19 metres of an objective disables its armor. Get within 18 metres to avoid the long-range damage penalty. Destroy the red spire, then push another wave to the bell heart. Dodge Hex's strike and jump over the expanding ring. Defend your own heart if the red line pushes back.
+
+The side ramps start behind your deployment point. Take the west ramp for 285 crowns or the east for healing and ultimate charge. Both pickups return after 33 seconds.
+
+CONTROLS
+WASD positions   Move       Mouse   Aim       Left click or Ctrl   Shoot
+Right click   Focus or scope        R   Reload       V   Melee
+Shift   Directional dash            Space   Jump twice or hold to mantle       C   Slide
+Q (AZERTY A)   Attack      E   Sustain      F   Ultimate      B   Exchange
+Esc   Pause or resume      M while paused   Exit run      F11   Fullscreen
+Enter after match   Rematch      Esc after match   Change hero
+
+Records save locally by hero and difficulty. Items are earned in-game only.
+Godot Engine is distributed under the MIT license. See Godot/LICENSE.txt and https://godotengine.org/license/
+
+
+
+
+
+

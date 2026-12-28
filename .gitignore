@@ -1,0 +1,33 @@
+# Machine-local caches, credentials and personal documentation
+**/.godot/
+**/__pycache__/
+*.blend[0-9]
+*.log
+*.tmp
+.env*
+*.key
+*.pem
+*.pfx
+*.token
+Thumbs.db
+.DS_Store
+/outputs/Vesper - Guide du projet.md
+/outputs/Godot/*.exe
+/outputs/*.zip
+# Keep the original game sources and the development artwork, not installed tools.
+/work/gh/
+/work/*.zip
+/work/*.tgz
+/work/package/
+/work/chrome-headless-shell-win64/
+/work/raylibs/
+/work/Oracle-test.glb
+/work/guide.py
+/work/rel.json
+/work/wall.json
+/work/hashes
+/work/*.dat
+/work/ref.cjs
+/work/*github*.py
+/work/*.bundle
+!/work/gd.zip

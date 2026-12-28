@@ -1,0 +1,2 @@
+const pw=require('./package');(async()=>{let b=await pw.chromium.launch({channel:'msedge',args:['--enable-unsafe-swiftshader']}),p=await b.newPage({viewport:{width:960,height:540},ignoreHTTPSErrors:true});p.on('pageerror',console.log);try{
+await p.goto("https://cdn.mos.cms.futurecdn.net/67sFgAeiuuDGrj6pofQk58.jpg");console.log((await p.screenshot({type:'jpeg'})).toString('base64'))}finally{await b.close()}})()

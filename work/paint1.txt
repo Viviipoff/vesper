@@ -1,0 +1,49 @@
+shader_type spatial;
+render_mode specular_disabled, cull_disabled;
+uniform vec4 pigment : source_color = vec4(1.);
+uniform vec4 flame : source_color = vec4(0.);
+uniform vec2 repeat_uv=vec2(1.);
+uniform sampler2D canvas : source_color, hint_default_white, filter_linear_mipmap_anisotropic;
+uniform sampler2D fibers : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic;
+uniform float metal=0.;
+uniform float bump=0.;
+uniform float focus=0.;
+uniform float scale=1.;
+varying vec3 object_pos;
+void vertex(){object_pos=VERTEX;}
+void fragment(){
+ vec2 uv=UV*repeat_uv;
+ vec3 ink=texture(canvas,uv).rgb*pigment.rgb;
+ vec3 n=FRONT_FACING?NORMAL:-NORMAL;
+ vec2 brush_uv=UV*scale;
+ float broad=texture(fibers,brush_uv*.34).r;
+ float dry=texture(fibers,brush_uv*vec2(2.1,4.7)).g;
+ float paint=clamp(.65*broad+.35*dry,0.,1.);
+ ink*=.80+.42*paint;
+ float tone=dot(ink,vec3(.23,.66,.11));
+ vec3 base=mix(ink,vec3(tone),.095);
+ float vertical=dot(n,normalize(vec3(-.25,.84,.21)));
+ float plane=smoothstep(.25,.55,vertical+paint*.17);
+ float patina=metal*smoothstep(.53,.69,broad)*.28;
+ base=mix(base,base*vec3(.51,.91,1.14)+vec3(.004,.012,.014),patina);
+ base*=mix(.9,1.14,plane);
+ float v=clamp(dot(n,VIEW),0.,1.);
+ float inkline=1.-.24*(1.-smoothstep(.025,.19,v));
+ ALBEDO=base*inkline;
+ NORMAL=n;
+ NORMAL_MAP=texture(relief,uv).rgb;
+ NORMAL_MAP_DEPTH=bump;
+ METALLIC=0.;
+ SPECULAR=0.;
+ ROUGHNESS=1.;
+ vec3 bounce=vec3(.022,.026,.046)*(.28+.69*focus);
+ EMISSION=flame.rgb*.81+base*(.11+.18*focus)+bounce*(1.-min(1.,tone*5.));
+}
+void light(){
+ float nl=dot(NORMAL,LIGHT);
+ float band=.20*smoothstep(-.38,.05,nl)+.52*smoothstep(.04,.23,nl)+.28*smoothstep(.59,.82,nl);
+ vec3 shift=mix(vec3(.58,.68,1.02),vec3(1.,.945,.84),smoothstep(.05,.4,nl));
+ float power=LIGHT_IS_DIRECTIONAL?ATTENUATION:min(ATTENUATION,.66)*.72;
+ DIFFUSE_LIGHT+=ALBEDO*shift*LIGHT_COLOR*power*band*.31831;
+}
