@@ -1,4 +1,10 @@
-# Vesper · The Company
+# Vesper · Titans
+
+## Lancer la campagne sous Windows
+
+Ouvrez **Campagne.cmd** à la racine du projet. Au premier lancement, le script installe Godot si nécessaire. La campagne commence dans **Les Serres** et traverse cinq quartiers avec quinze boss.
+
+## The Company
 
 ![Sélection des dix héros](outputs/Company.jpg)
 
