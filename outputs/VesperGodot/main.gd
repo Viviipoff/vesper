@@ -5,9 +5,43 @@ const CREAM=Color("ffebc5")
 const INK=Color("151424ed")
 const GOLD=Color("f1b975")
 const HEROES=[
-	["ROOK","Brass repeater",320,24,18,.105,"Shockwave","Iron skin","Sunburst","A close-range bruiser. Knock enemies back and absorb incoming fire."],
-	["WISP","Arc carbine",210,38,10,.062,"Chain arc","Siphon","Overdrive","A mobile duelist. Chain lightning between targets and steal health."],
-	["VICAR","Cathedral rifle",245,8,74,.38,"Smite","Renew","Judgment","A marksman. Stun the enemy line and restore nearby allies."]]
+	["ROOK","Breakwater",320,24,18,.105,"Shockwave","Iron skin","Sunburst","A close-range bruiser. Knock enemies back and absorb incoming fire."],
+	["WISP","Swift carbine",210,38,10,.062,"Chain arc","Siphon","Overdrive","A mobile duelist. Chain lightning between targets and steal health."],
+	["VICAR","Long watch",245,8,74,.38,"Smite","Renew","Judgment","A marksman. Stun the enemy line and restore nearby allies."],
+	["RIVET","Rivet driver",265,18,29,0.16,"Sentry","Lodestone","Foundry"],
+	["VEIL","Hush pistol",205,14,39,0.2,"Afterimage","Rewind","Still frame"],
+	["BRIAR","Thorn bow",245,9,65,0.36,"Bramble","Graft","Wild bloom"],
+	["CINDER","Flare cannon",335,8,82,0.48,"Firebomb","Backdraft","Firebreak"],
+	["RIME","Glacier rifle",225,16,34,0.19,"Ice shelf","Skate","Whiteout"],
+	["TEMPO","Sixfold",230,6,71,0.34,"Satellites","Accelerate","Orrery"],
+	["SABLE","Order rifle",275,20,27,0.15,"Reinforce","Standard","Last march"],
+	["KESTREL","Merlin H-11",240,30,22,.097,"Spotter","Fast hands","Deadeye"]]
+var pilot
+var jet_max=2
+var jets=2
+var fuel_clock=0.
+var wall_axis=Vector3.ZERO
+var wall_memory=0.
+var burst_time=0.
+var grove=preload("res://grove.gd").new()
+var wild=false
+var campaign=false
+var story=preload("res://echoes.gd").new()
+var expedition=false
+var ridge=preload('res://highland.gd').new()
+var ward_x=27.
+var arts=preload("res://disciplines.gd").new()
+var tether=0.
+var hook_cd=0.
+var hook_goal=Vector3.ZERO
+var hook_pending=false
+var counter=0.
+var counter_cd=0.
+var primed=0
+var reload_attempt=false
+var streak=0
+var streak_time=0.
+var volley=0.
 var hero=0
 var kit=HEROES[0]
 var tailor=preload("res://atelier.gd").new()
@@ -15,6 +49,7 @@ var art=preload("res://art.gd").new()
 var cam=Camera3D.new()
 var hud=Control.new()
 var gun
+var canal=preload("res://mirror.gd").new()
 var muzzle=OmniLight3D.new()
 var units=[]
 var cover=[]
@@ -30,6 +65,8 @@ var charge=0.
 var shield=0.
 var boost=0.
 var reload_time=0.
+var impulse=Vector3.ZERO
+var spring_arm=Vector3.ZERO
 var recoil=0.
 var zoom=0.
 var dash=0.
@@ -42,6 +79,48 @@ var hit=0.
 var rank=1
 var points=0
 var kills=0
+var claimed=[false,false]
+var kill_flash=0.
+
+func hunt_bonus():
+	return mini(kills,15)*2
+
+func hunt_ui():
+	var flash=clampf(kill_flash*2.,0.,1.)
+	plate(26,348,192,60,INK)
+	label("HUNT   %02d    /    +%d%% DMG"%[kills,hunt_bonus()],26,372,14,CREAM.lerp(GOLD,flash),192)
+	for i in 15:
+		rect(40+i*11,385,9,5+flash*3,GOLD if kills>i else Color("52445b"))
+	if kills<5 or claimed.count(true)<2:
+		plate(26,500,192,30,INK)
+		var task="%d / 5 KILLS    +250"%kills if kills<5 else "CLAIM BOTH    +500"
+		label(task,26,520,13,GOLD,192)
+	var goal=target(-1)
+	if not goal:return
+	var title="BREAK THE SPIRE" if goal.kind==2 else "DESTROY THE HEART"
+	var hint="Escort your sentinels"
+	var spot=pos(goal)
+	if wild and grove.attuned<7. and cam.position.distance_to(grove.SPRING)<27.:
+		title="LAKE TRIAL"
+		hint="Stay inside for 7s"
+		spot=grove.SPRING
+	elif escort(goal)!=null or holds[1]>0:hint="Strike within 18 m"
+	elif goal.kind==2 and not claimed[1]:
+		title="SEIZE CRUCIBLE"
+		spot=rings[1].position
+		hint="Defeat Kiln" if guards[1].hp>0 else "Hold the ring for 2s"
+		if wild and abs(cam.position.x)<20.:
+			spot=grove.gates[2]
+			hint="Enter the gold portal"
+	plate(26,415,192,78,INK)
+	label(title,26,437,14,GOLD,192)
+	label(hint,26,458,13,CREAM,192)
+	var local=cam.to_local(spot)
+	var arrow=Vector2(local.x,local.z).normalized()
+	var center=Vector2(53,477)
+	hud.draw_colored_polygon(PackedVector2Array([center+arrow*8,center+arrow.rotated(2.42)*7,center+arrow.rotated(-2.42)*7]),BLUE)
+	label("%d m   /   %d of 2 wards"%[ceili(spot.distance_to(cam.position)),claimed.count(true)],69,481,12,BLUE)
+
 var tip=""
 var notice=0.
 var numbers=[]
@@ -67,33 +146,46 @@ func _ready():
 	Input.use_accumulated_input=false
 	key_pattern.compile("\\bQ\\b")
 	if DisplayServer.get_name()!="headless" and DisplayServer.keyboard_get_keycode_from_physical(KEY_Q)==KEY_A:attack_label="A"
-	get_window().title='Vesper — Gouache 6.0'
+	wild=get_tree().get_meta("grove",OS.get_cmdline_user_args().has("grove"))
+	expedition=get_tree().get_meta("expedition",OS.get_cmdline_user_args().has("skyline"))
+	campaign=get_tree().get_meta("story",OS.get_cmdline_user_args().has("story"))
+	story.chapter=get_tree().get_meta("district",0)
+	if campaign or expedition:wild=true
+	ward_x=66. if wild else 27.
+	get_window().title="Vesper | "+(story.PLACES[story.chapter] if campaign else "Skyline" if expedition else "Verdant Hollow" if wild else "After Rain")
 	font.font_names=PackedStringArray(['Segoe UI','Arial'])
 	font.font_weight=650
 	font.oversampling=1.5
 	heading.font_names=PackedStringArray(['Georgia'])
 	glyphs=acquire("sigils")
-	roster=acquire("roster")
+	roster=acquire("cast")
+	pilot=acquire("kestrel")
 	icons=acquire("items")
 	game_font.font_names=font.font_names
+	if get_tree().has_meta("choice"):
+		var choice=get_tree().get_meta("choice")
+		hero=choice[0]
+		kit=HEROES[hero]
+		level_setting=choice[1]
 	art.read_art()
-	var buildings=art.model("street",self)
+	var buildings=Node3D.new() if wild else art.model("street",self)
 	for piece in buildings.get_children():
 		var mat=piece.material_override
-		if not mat.transparency and not mat.emission_enabled and mat.shading_mode!=BaseMaterial3D.SHADING_MODE_UNSHADED:
+		if mat is BaseMaterial3D and not mat.transparency and not mat.emission_enabled and mat.shading_mode!=BaseMaterial3D.SHADING_MODE_UNSHADED:
 			piece.material_override=paint(mat,"City")
 	setup_lane()
 	street_atmosphere()
-	arcades()
-	weathering()
+	if not wild:
+		arcades()
+		weathering()
 	progress.load("user://records.cfg")
 	sens=progress.get_value("handling","sens",1.)
 	wide=progress.get_value("handling","wide",74.)
 	camera_roll=progress.get_value("handling","camera_roll",true)
-	detail_mode=progress.get_value("handling","detail_mode",false)
-	for side in [-1,1]:
+	detail_mode=progress.get_value("handling","detail_mode",true)
+	for side in ([] if wild else [-1,1]):
 		for z in [-29,-13,0,13,29]:cover.append(Vector3(side*(5 if z else 6),1,z))
-	for k in [-1,1]:
+	for k in ([] if wild else [-1,1]):
 		for z in [-16,16,-32,32]:cover.append(Vector3(k*(23 if z>0 else 31),1,z))
 	for b in cover:
 		var building=from_blender("CableCar" if (b.z==0 or (b.x>0)==(b.z>0)) else "Dynamos",self)
@@ -110,6 +202,10 @@ func _ready():
 	for id in [95,170,270,330]:
 		var clip_name={95:"rifle",170:"shot",270:"arc",330:"slide"}[id]
 		sounds[id]=AudioStreamWAV.load_from_file("res://"+clip_name+".wav")
+	if wild:
+		buildings.free()
+		grove.build(self)
+		buildings=grove.ground
 	build_collision()
 	var env=Environment.new()
 	env.background_mode=Environment.BG_SKY
@@ -133,16 +229,28 @@ func _ready():
 		add_child(light)
 		light.rotation_degrees=Vector3(-21,6,0) if not i else Vector3(-48,157,0)
 		light.light_color=Color("ffdaa2") if not i else Color("9cb5ec")
-		light.light_energy=1.03 if not i else .36
+		light.light_energy=1.21 if not i else .32
 		light.shadow_enabled=not i
 		light.directional_shadow_max_distance=46
 		light.sky_mode=DirectionalLight3D.SKY_MODE_LIGHT_ONLY if i else DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY
 		light.light_angular_distance=.68
-	dusk(env)
+	if not wild:dusk(env)
 	tune()
+	if wild:grove.daylight(env)
+	if campaign:story.lighting(env)
+	if expedition:
+		var panorama=grove.shader("highland")
+		panorama.set_shader_parameter("peaks",acquire("peaks"))
+		env.sky.sky_material=panorama
+		env.fog_density=.0065
+		env.fog_light_color=Color("c0e0df")
+		env.volumetric_fog_density=.002
+		env.tonemap_exposure=.95
 	add_child(cam)
 	cam.near=.025
 	etch()
+	add_child(canal)
+	canal.setup(cam,buildings)
 	cam.add_child(muzzle)
 	muzzle.position=Vector3(.09,-.05,-.35)
 	muzzle.light_color=Color("ffb060")
@@ -158,7 +266,7 @@ var bolts=[]
 func launch_bolt(origin,goal,amount,fast):
 	var dir=(goal-origin).normalized()
 	var node=detail(self,origin,Vector3(.048,.048,.42),Color("ff3936"),0,2,true)
-	node.look_at(goal)
+	node.look_at(goal,Vector3.RIGHT if abs(dir.y)>.99 else Vector3.UP)
 	detail(node,Vector3(0,0,-.19),Vector3(.67,.67,.68),Color("fff0a6"),0,2,true)
 	bolts.append([node,dir*(27. if fast else 19.),amount,1.55])
 
@@ -168,13 +276,17 @@ func advance_bolts(dt):
 		var start=b[0].position
 		var end=start+b[1]*dt
 		b[3]-=dt
-		var remove=b[3]<=0 or not clear_path(start,end)
+		if arts.stopped(start):
+			b[3]+=dt
+			continue
+		var remove=b[3]<=0 or arts.intercept(start,end) or not clear_path(start,end)
 		if not remove and dead<=0:
 			var top=cam.position+Vector3.UP*.13
 			var foot=motor.position+Vector3.UP*.24
 			var line=Geometry3D.get_closest_points_between_segments(start,end,foot,top)
 			if line[0].distance_squared_to(line[1])<.19:
-				damage(player,b[2])
+				if counter>0:reflect_bolt(start,b[2])
+				else:damage(player,b[2])
 				remove=true
 		if remove:
 			b[0].queue_free()
@@ -184,6 +296,19 @@ func advance_bolts(dt):
 			b[0].scale=Vector3(.048,.048,.42)*smoothstep(.2,1.77,cam.position.distance_to(end))
 
 func reset():
+	jet_max=2
+	impulse=Vector3.ZERO
+	spring_arm=Vector3.ZERO
+	hook_cd=0.
+	counter=0.
+	counter_cd=0.
+	primed=0
+	reload_attempt=false
+	streak=0
+	streak_time=0.
+	volley=4.
+	grove.gate_cd=0.
+	if wild and not expedition and not campaign:grove.restart()
 	for b in bolts:b[0].queue_free()
 	bolts.clear()
 	reset_spells()
@@ -224,6 +349,8 @@ func reset():
 	rank=1
 	points=0
 	kills=0
+	claimed=[false,false]
+	kill_flash=0.
 	cooldown=[0.,0.,0.,0.]
 	charge=0
 	dead=0
@@ -241,33 +368,36 @@ func reset():
 	maximum=kit[2]
 	hp=maximum
 	ammo=capacity()
-	for side in [-1,1]:
+	if campaign:story.reset()
+	if expedition:ridge.reset()
+	for side in ([] if expedition or campaign else [-1,1]):
 		spawn(side,2,0,23*side)
 		spawn(side,3,0,38*side)
-	send_wave()
-	spawn(-1,1,1,-14)
-	for i in 2:
+	if not expedition and not campaign:
+		send_wave()
+		spawn(-1,1,1,-14)
+	for i in (0 if expedition or campaign else 2):
 		control[i]=0.
 		holds[i]=0.
-		guards[i]=spawn(-1,1,27*signs[i],-4,signs[i])
+		guards[i]=spawn(-1,1,ward_x*signs[i],-4,signs[i])
 	if gun:gun.queue_free()
-	gun=from_blender(["Rook","Wisp","Vicar"][hero],cam)
+	gun=from_blender("Field"+str(hero),cam)
 	rotor=gun.find_child("Cycler*",true,false)
 	bracer=gun.find_child("Bracer*",true,false)
 	clip=gun.find_child("Cartridge*",true,false)
 	wrist=bracer.position
 	socket=clip.position
-	spin=0
-	turn=0
-	gun.scale=Vector3.ONE*.28
+	gun.scale=Vector3.ONE*.26
 	gun.hide()
-	for part in gun.get_children():part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for part in gun.find_children("*","GeometryInstance3D",true,false):
+		part.layers=2
+		part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cam.position=Vector3(-1.85,1.48,14.6)
 	cam.rotation=Vector3(.1,.18,0)
 	cam.fov=wide
 
 func spawn(side,kind,x,z,ward=0):
-	var node=tailor.heart(self,side) if kind==3 else (from_blender("Belfry1" if side==1 else "Belfry0",self) if kind==2 else from_blender(("Oracle" if ward<0 else "Kiln") if ward else ("Hex" if kind else ("Lancer" if absf(x)>2 and x*side>0 else "Watch")),self))
+	var node=tailor.heart(self,side) if kind==3 else (from_blender("Belfry1" if side==1 else "Belfry0",self) if kind==2 else from_blender(("Oracle" if ward<0 else "Kiln") if ward else ("Marshal" if kind else ("Runner" if absf(x)>2 and x*side>0 else "Ranger")),self))
 	node.position=Vector3(x,0,z)
 	var life=[175,590,4550,6100][kind]
 	if side<0:life=roundi(life*[.76,1.,1.18][level_setting])
@@ -350,6 +480,8 @@ func play():
 		cam.position=Vector3(0,1.55,16)
 		warp_camera()
 		cam.rotation=Vector3.ZERO
+		if campaign:story.respawn()
+		if expedition:ridge.respawn()
 		for a in units:
 			if not a.kind and a.side>0:a.node.rotation.y=PI
 	mode="play"
@@ -365,6 +497,9 @@ func _notification(what):
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode=="play" and not test:pause()
 
 func _input(e):
+	if campaign and story.cinema>0:
+		if e is InputEventKey and e.pressed and e.keycode in [KEY_SPACE,KEY_ESCAPE]:story.end_scene()
+		return
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 		if not e.pressed:
 			trigger=false
@@ -400,6 +535,28 @@ func _input(e):
 		if e.pressed:pending_shot=.15
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
+		if mode=="select" and e.keycode==KEY_P:
+			story.resume(self)
+			return
+		if mode=="select" and e.keycode==KEY_M:
+			story.travel(self,0)
+			return
+		if mode=="play" and campaign and story.cleared and e.keycode==KEY_ENTER:
+			story.travel(self,story.chapter+1)
+			return
+		if mode=="select" and e.keycode==KEY_K:
+			hero=10
+			kit=HEROES[10]
+			return
+		if mode=="select" and e.keycode==KEY_TAB:
+			change_map()
+			return
+		if mode=="select" and e.keycode==KEY_J:
+			switch_sky()
+			return
+		if e.keycode==KEY_F8:
+			clean_view=not clean_view
+			return
 		if e.keycode==KEY_F11:
 			get_window().mode=Window.MODE_WINDOWED if get_window().mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 		if mode!="play":
@@ -419,8 +576,9 @@ func _input(e):
 				mode="select"
 				result=""
 				reset()
-			elif mode=="select" and e.keycode in [KEY_1,KEY_2,KEY_3]:
-				hero=e.keycode-KEY_1
+			elif mode=="select" and ((e.keycode>=KEY_0 and e.keycode<=KEY_9) or (e.physical_keycode>=KEY_0 and e.physical_keycode<=KEY_9)):
+				var number=e.keycode if e.keycode>=KEY_0 and e.keycode<=KEY_9 else e.physical_keycode
+				hero=(number-KEY_1+10)%10
 				kit=HEROES[hero]
 			return
 		if e.keycode==KEY_ESCAPE:
@@ -434,23 +592,31 @@ func _input(e):
 			KEY_C:queued_slide=true
 			KEY_V:punch()
 			KEY_SHIFT:dash_queue=.16
-			KEY_R:reload()
+			KEY_R:time_reload()
+			KEY_X:parry()
+			KEY_G:hook_pending=true
 			KEY_Q:power(1)
 			KEY_E:power(2)
 			KEY_F:power(3)
 	if e is InputEventMouseButton and e.pressed and mode!="play" and e.button_index==1:
 		if mode=="select":
+			if Rect2(491,614,752,32).has_point(e.position):
+				switch_sky()
+				return
+			if Rect2(52,628,400,40).has_point(e.position):
+				change_map()
+				return
 			for j in 3:
 				if Rect2(52+136*j,523,126,29).has_point(e.position):level_setting=j
-			for i in 3:
-				if Rect2(519+246*i,64,233,557).has_point(e.position):
+			for i in 11:
+				if cast_rect(i).has_point(e.position):
 					hero=i
 					kit=HEROES[i]
 		if (Rect2(52,559,400,62) if mode=="select" else Rect2(68,494,397,62)).has_point(e.position):
 			play()
 			click_lock=true
 	if mode=="play" and e is InputEventMouseMotion and dead<=0:
-		var k=.00166*sens*(1.-(.61 if hero==2 else .32)*zoom)
+		var k=.00166*sens*(1.-(.61 if hero in [2,7] else .32)*zoom)
 		sway=(sway+e.screen_relative*.00018).limit_length(.014)
 		cam.rotation.y-=e.screen_relative.x*k
 		cam.rotation.x=clamp(cam.rotation.x-e.screen_relative.y*k,-1.4,1.4)
@@ -459,7 +625,7 @@ func direction():
 	return Vector3(int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),0,int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))).normalized().rotated(Vector3.UP,cam.rotation.y)
 
 func clear_path(a,b):
-	if maxf(absf(a.x),absf(b.x))>10.4:
+	if maxf(absf(a.x),absf(b.x))>(6.9 if wild else 10.4) or (wild and maxf(a.y,b.y)>8.):
 		for wall in blocks:
 			if wall.intersects_segment(a,b)!=null:return false
 	for o in cover:
@@ -518,12 +684,47 @@ func beam(start,finish,color,r=.012):
 	tween.tween_property(ray,"scale",Vector3(.01,.01,1),.115)
 	tween.tween_callback(ray.queue_free)
 
+func parry():
+	if counter_cd>0 or dead>0:return
+	counter=.38
+	counter_cd=3.2
+	sfx(330,.12)
+	pulse(cam.position-Vector3.UP*1.35,3.,BLUE,.32)
+
+func reflect_bolt(start,amount):
+	counter_cd=.72
+	primed=maxi(primed,2)
+	charge=minf(100.,charge+8.)
+	var enemy=aim_candidate(32.,.32)
+	if enemy:
+		shock(start,pos(enemy),BLUE)
+		if enemy.kind<2:enemy.stun=.85
+		damage(enemy,amount*3.,true)
+	message("RIPOSTE    /    +2 CHARGED ROUNDS")
+	sfx(1240,.14)
+
+func time_reload():
+	if reload_time<=0:
+		reload()
+	elif not reload_attempt:
+		reload_attempt=true
+		if reload_time>=.39 and reload_time<=.65:
+			ammo=capacity()
+			reload_time=0
+			primed=[3,6,2][hero%3]
+			sfx(824,.21)
+			message(["BLAST SHELLS","ARC ROUNDS","PIERCING LIGHT"][hero%3])
+		else:
+			sfx(82,.12)
+
 func reload():
 	if reload_time<=0 and ammo<capacity():
+		reload_attempt=false
 		reload_time=1.28
 		sfx(330,.22)
 
 func damage(a,d,own=false,crit=false):
+	if campaign and not story.seen and not test and a.has("beast"):return
 	if a.hp<=0 or mode!="play":return
 	if a.node==cam:
 		if dead>0:return
@@ -535,6 +736,9 @@ func damage(a,d,own=false,crit=false):
 			stop_shooting()
 			dead=4.
 			deaths+=1
+			primed=0
+			counter=0.
+			streak=0
 			sfx(82,.6)
 		return
 	if a.kind>=2:
@@ -552,11 +756,11 @@ func damage(a,d,own=false,crit=false):
 				message("ARMOR ACTIVE   /   ESCORT A SENTINEL")
 		else:d*=1.8
 	if own:
-		d*=1+.085*(rank-1)
+		d*=(1+.085*(rank-1))*(1.+hunt_bonus()*.01)
 		if crit and 3 in bag:d*=2.45/1.65
 		hit=.13
 		if spell_mode=="nova":stored+=d
-		if spell_mode=="":charge=min(100.,charge+d*(.098 if 11 in bag else .065))
+		if spell_mode=="" and arts.ultimate<=0:charge=min(100.,charge+d*(.098 if 11 in bag else .065))
 		numbers.append([pos(a)+Vector3(.45,.5,0),roundi(d),elapsed,crit])
 	if a.kind<2:a.flinch=(.69 if crit else .32)*a.rhythm
 	if own:total_damage+=roundi(min(a.hp,d))
@@ -571,7 +775,18 @@ func damage(a,d,own=false,crit=false):
 			var dir=Vector3(randf_range(-1,1),randf_range(-.5,1.4),randf_range(-1,1))
 			beam(pos(a)+dir*.25,pos(a)+dir*.88,GOLD,.065)
 	if a.side<0:
-		if own:kills+=1
+		if own and a.kind<2:
+			kills+=1
+			streak=streak+1 if streak_time>0 else 1
+			streak_time=4.
+			if streak>=2:
+				cooldown[0]=0.
+				primed=maxi(primed,1)
+				message("CHAIN x%d    /    DASH READY"%streak)
+			kill_flash=.75
+			if kills==5:
+				money+=250
+				message("HUNT COMPLETE    /    5 KILLS    +250")
 		banked=[86,280,560,780][a.kind] if own else [43,140,350,460][a.kind]
 		money+=banked
 		banner=1.35
@@ -588,7 +803,7 @@ func damage(a,d,own=false,crit=false):
 	if a.kind==2:message("HEART EXPOSED    /    JUMP THE BELL PULSE" if a.side<0 else "DEFEND YOUR HEART")
 	if a.kind==3:
 		win_state=a.side<0
-		old_best=progress.get_value(kit[0]+str(level_setting),"best",0)
+		old_best=progress.get_value(kit[0]+str(level_setting)+("_sky" if expedition else "_grove" if wild else ""),"best",0)
 		archive(win_state)
 		result=("VICTORY" if a.side<0 else "DEFEAT")+"    /    %d ELIMINATIONS    /    %d SEC"%[kills,elapsed]
 		mode="over"
@@ -607,6 +822,7 @@ var flashes=[]
 var feedback=0.
 
 func reset_spells():
+	arts.reset(self)
 	spell_mode=""
 	spell_life=0.
 	priority=0.
@@ -640,8 +856,8 @@ func destination(radius):
 	var d=-cam.basis.z
 	var r=clampf((cam.position.y-.1)/maxf(.04,-d.y),2.,radius)
 	var p=cam.position+d*r
-	p.x=clamp(p.x,-34.,34.)
-	p.z=clamp(p.z,-42.,42.)
+	p.x=clampf(p.x,-97.,97.) if wild else clamp(p.x,-34.,34.)
+	p.z=clampf(p.z,-91.,91.) if wild else clamp(p.z,-42.,42.)
 	p.y=surface(p)+.15
 	return p
 
@@ -650,6 +866,9 @@ func can_hit(a):
 
 func power(index):
 	if mode!="play" or dead>0:return
+	if hero>=3:
+		arts.cast(index)
+		return
 	var origin=cam.position-cam.basis.z*.66-Vector3.UP*.15
 	if index==3:
 		if spell_mode=="nova":
@@ -666,6 +885,7 @@ func power(index):
 			vy=maxf(vy,1.3)
 			shield=maxf(shield,.46)
 			shock(origin,origin+dash_dir*5.,COLORS[1])
+			arts.burst(origin+dash_dir*4.,COLORS[1],40,6.)
 			for b in units:
 				if not can_hit(b):continue
 				var offset=pos(b)-cam.position
@@ -802,6 +1022,7 @@ func hit_flare(p,h):
 
 func detonate():
 	var power_scale=clampf(stored/390.,0.,1.)
+	arts.burst(spell_spot,GOLD,95,11.)
 	var damage_out=(92.+power_scale*476.+(150 if skills[2] else 0))*amp()
 	for j in 4:
 		pulse(spell_spot+Vector3.UP*(.1+.18*j),6.+power_scale*2,GOLD if j%2 else RED,.34+j*.06)
@@ -826,6 +1047,7 @@ func detonate():
 func verdict():
 	if echoes<=0:return
 	var p=destination(32.)
+	arts.burst(p,GOLD,36,6.)
 	var ring=seal(p,RED,1.)
 	ring.scale=Vector3.ONE*4.6
 	records.append([ring,.41,0.,0])
@@ -842,6 +1064,7 @@ func end_ult():
 	boost=0.
 
 func skill_tick(dt):
+	arts.tick(dt)
 	for a in units:a.brand=maxf(0.,a.brand-dt)
 	feedback=maxf(0.,feedback-dt)
 	if dead>0 and spell_mode!="":end_ult()
@@ -854,7 +1077,7 @@ func skill_tick(dt):
 					var v=spell_spot-a.node.position
 					v.y=0.
 					a.node.position+=v.normalized()*dt*2.35
-					a.node.position.x=clamp(a.node.position.x,a.ward*27.-3.22,a.ward*27.+3.22)
+					a.node.position.x=clamp(a.node.position.x,a.ward*ward_x-3.22,a.ward*ward_x+3.22)
 			spell_node.material_override.set_shader_parameter("charge",minf(1.,stored/390.))
 			spell_node.scale=Vector3.ONE*(6.+clampf(stored/195.,0.,2.))
 			if spell_next<=0:
@@ -900,6 +1123,7 @@ func skill_tick(dt):
 			records.erase(r)
 
 func skill_ui():
+	arts.draw_ui()
 	if spell_mode!="" and dead<=0:
 		var text=""
 		match spell_mode:
@@ -912,18 +1136,51 @@ func skill_ui():
 	if priority>0 and not hero:label("Q   +%d"%mini(125,int(priority*3)),489,602,14,GOLD,120)
 
 
+func charged_hit(victim,point,dir):
+	var tint=COLORS[hero]
+	pulse(point,3.8 if hero%3==0 else .92,tint,.24)
+	var count=0
+	for other in units.duplicate():
+		if other==victim or other.side>0 or other.hp<=0 or other.kind>=2:continue
+		var delta=pos(other)-point
+		if hero%3==0 and delta.length()>3.8:continue
+		if hero%3==1 and delta.length()>8.:continue
+		if hero%3==2 and (delta.dot(dir)<0 or delta.cross(dir).length()>1.55 or delta.length()>18):continue
+		if not clear_path(point,pos(other)):continue
+		shock(point,pos(other),tint)
+		other.stun=maxf(other.stun,.36)
+		damage(other,[43.,24.,100.][hero%3],true)
+		count+=1
+		if hero%3==1 and count>=2:break
+
+func monster_hit(a,start,end):
+	var nearest=null
+	for part in a.parts:
+		var inv=part.global_transform.affine_inverse()
+		var hit_at=part.get_aabb().intersects_segment(inv*start,inv*end)
+		if hit_at!=null:
+			var world_hit=part.global_transform*hit_at
+			if nearest==null or start.distance_squared_to(world_hit)<start.distance_squared_to(nearest):nearest=world_hit
+	return nearest
+
 func fire():
+	var powered=primed>0
+	if powered:primed-=1
 	fired+=1
-	turn+=PI*.25
 	cooldown[3]=kit[5]/(1.28 if 1 in bag else 1.)*(.59 if boost>0 else 1.)
 	recoil=1.
+	var weight=[1.1,.42,2.1,.67,.76,1.3,2.45,1.73,1.55,.96,.58][hero]
+	impulse+=Vector3(weight*2.7,(-1 if fired%2 else 1)*weight*.69,weight*1.65)
 	muzzle.light_energy=.085
-	sfx([170,270,95][hero])
+	sfx([170,270,95,217,154,368,81,124,111,190,244][hero],[.16,.09,.31,.14,.12,.19,.37,.25,.28,.13,.11][hero])
 	if boost<=0:
 		ammo-=1
 		if ammo<=0:reload()
 	var dir=-cam.global_basis.z
 	var o=cam.position
+	if hero in [5,6]:
+		arts.launch(o,dir,powered)
+		return
 	var length=65.
 	for wall in blocks:
 		var cut_hit=wall.intersects_segment(o,o+dir*length)
@@ -938,31 +1195,45 @@ func fire():
 		var h=[1.78,2.77,6.1,6.6][a.kind]
 		var w=[.375,.54,1.62,1.83][a.kind]
 		if a.ward>0:w=.717
+		if a.has('beast'):
+			w=(1.03 if a.kind else .81)*a.y
+			h=(2.65 if a.kind else 2.1)*a.y
 		if not a.kind and a.y>1.3:
 			h*=1.5
 			w*=1.5
 		var b=AABB(a.node.position-Vector3(w,0,w),Vector3(w*2,h,w*2))
-		var contact=b.intersects_segment(o,o+dir*length)
+		var contact=monster_hit(a,o,o+dir*length) if a.has('parts') else b.intersects_segment(o,o+dir*length)
 		if contact==null:continue
 		length=o.distance_to(contact)
 		victim=a
 		critical=a.kind<2 and contact.y-a.node.position.y>h*.775
-	var muzzle_pos=gun.to_global(Vector3(0,0,-.91 if hero==2 else -.71))
-	if zoom<.8 or hero!=2:
+	var muzzle_pos=gun.to_global(Vector3(0,0,[-.69,-.585,-.94,-.695,-.73,-.84,-.77,-.88,-.59,-.84,-.79][hero]))
+	if zoom<.8 or hero not in [2,7]:
 		beam(muzzle_pos,o+dir*length,COLORS[hero],.0045)
 		for j in 4:
 			beam(muzzle_pos,muzzle_pos+dir*.091+Vector3(randf_range(-.023,.023),randf_range(-.023,.023),0),GOLD,.009)
 	else:
 		beam(o+dir*.6-Vector3.UP*.1,o+dir*length,GOLD,.003)
+	if powered:shock(muzzle_pos,o+dir*length,COLORS[hero])
 	if victim:
 		var old=victim.hp
+		arts.on_hit(victim)
 		if victim.brand>0 and critical and hero==2:
 			victim.brand=minf(8.,victim.brand+1.6)
 			cooldown[1]=maxf(0.,cooldown[1]-1.)
-		damage(victim,(1.35 if not hero and victim.brand>0 else 1.)*kit[4]*(1.23 if 0 in bag else 1.)*(1.65 if critical else 1.)*(1.4 if boost>0 else 1.),true,critical)
+		damage(victim,(1.35 if (not hero or (hero==10 and zoom>.7)) and victim.brand>0 else 1.)*kit[4]*(1.7 if powered else 1.)*(1.23 if 0 in bag else 1.)*(1.65 if critical else 1.)*(1.4 if boost>0 else 1.),true,critical)
 		if old>victim.hp:
+			if powered:charged_hit(victim,o+dir*length,dir)
+			if hero==10 and zoom>.7 and arts.ultimate>0:
+				for other in units.duplicate():
+					if other==victim or not can_hit(other):continue
+					var delta=pos(other)-o
+					if delta.dot(dir)>length and delta.dot(dir)<65 and delta.cross(dir).length()<1.45 and clear_path(o,pos(other)):
+						beam(o+dir*length,pos(other),GOLD,.027)
+						damage(other,42.*amp(),true)
 			if not practice:
 				var point=o+dir*length
+				if critical:arts.burst(point,GOLD,11,3.)
 				var flash=COLORS[hero] if not critical else GOLD
 				for j in 6:
 					var v=Vector3(randf_range(-1.,1.),randf_range(-1.,1.),randf_range(-1.,1.)).normalized()
@@ -986,6 +1257,8 @@ func update_player(dt):
 			cam.position=Vector3(0,1.55,29)
 			warp_camera()
 			cam.rotation=Vector3.ZERO
+			if campaign:story.respawn()
+			if expedition:ridge.respawn()
 			shield=3.
 			ammo=capacity()
 			vy=0.
@@ -999,20 +1272,27 @@ func update_player(dt):
 	player.hp=hp
 	if reload_time>0:
 		reload_time=max(0,reload_time-dt)
-		if reload_time<=0:ammo=capacity()
+		if reload_time<=0:
+			ammo=capacity()
+			if wild and grove.attuned>=7.:primed=maxi(primed,1)
 	zoom=lerpf(zoom,1. if Input.is_mouse_button_pressed(2) and reload_time<=0 else 0.,1-exp(-16*dt))
 	var bob=visual_step*(1.-zoom*.84)
 	var lateral=locomotion.dot(cam.basis.x)
 	var weight=Vector2(clampf(-lateral*.0017,-.02,.02),clampf(-vy*.0028,-.028,.025))
 	arm_offset=arm_offset.lerp(weight*(1.-zoom*.94),1.-exp(-dt*12.))
-	recoil*=exp(-dt*17)
-	muzzle.light_energy=.085*recoil*recoil
-	gun.visible=not (hero==2 and zoom>.8)
-	cam.fov=lerpf(cam.fov,wide-(wide-30. if hero==2 else 22.)*zoom+(.37*rush_fx+dash*13.)*(1.-zoom)*float(camera_roll),1-exp(-19*dt))
+	recoil*=exp(-dt*[19.,24.,11.,16.,18.,13.,10.,14.,12.,18.,21.][hero])
+	var stiffness=[22.,35.,14.,26.,24.,16.,12.,17.,19.,25.,32.][hero]
+	var v=impulse+spring_arm*stiffness
+	spring_arm=(spring_arm+v*dt)*exp(-stiffness*dt)
+	impulse=(impulse-v*stiffness*dt)*exp(-stiffness*dt)
+	var kick=recoil*[.96,.55,1.42,.84,.83,.44,1.66,1.21,1.29,.89,.56][hero]
+	muzzle.light_energy=(.38 if primed>0 else .15)*recoil*recoil
+	gun.visible=not (hero in [2,7] and zoom>.8)
+	cam.fov=lerpf(cam.fov,wide-(wide-30. if hero in [2,7] else 22.)*zoom+(.37*rush_fx+dash*13.+clampf((locomotion.length()-8.)*.31,0.,4.))*(1.-zoom)*float(camera_roll),1-exp(-19*dt))
 	var cycle=clampf(1.-reload_time/1.28,0.,1.)
 	var tilt=sin(cycle*PI)
-	spin=lerpf(spin,turn,1-exp(-27.*dt))
-	rotor.rotation.z=spin
+	rotor.position.z=-.066+.049*kick+.045*tilt
+	rotor.rotation.x=tilt*.3 if hero in [2,7] else 0.
 	var grasp=smoothstep(.04,.31,cycle)-smoothstep(.76,.985,cycle)
 	var pull=smoothstep(.29,.52,cycle)-smoothstep(.6,.79,cycle)
 	clip.position=socket+Vector3(-.052,-.235,.055)*pull
@@ -1021,8 +1301,13 @@ func update_player(dt):
 	bracer.rotation.z=-.29*grasp
 	bracer.rotation.y=-.12*grasp
 	var strike=sin(clamp((1.1-melee)*4.,0.,1.)*PI)
-	gun.position=.28*Vector3(.241-.153*zoom+.01*sin(walk)*bob+sway.x+arm_offset.x,-.226+.098*zoom+.007*cos(walk*2)*bob+sway.y+arm_offset.y-.26*landing+.003*sin(elapsed*3)-.026*tilt,-.49+.049*recoil-.173*strike-.075*sin(vault_time/.34*PI))
-	gun.rotation=Vector3(.073*recoil,.092,-.64*tilt+arm_offset.x*2.7+.27*strike+.42*sin(vault_time/.34*PI)+low*.18)
+	gun.position=.28*Vector3(.241-.153*zoom+.01*sin(walk)*bob+sway.x+arm_offset.x,-.226+.098*zoom+.007*cos(walk*2)*bob+sway.y+arm_offset.y-.26*landing+.003*sin(elapsed*3)-.026*tilt,-.49+.047*kick-.173*strike-.075*sin(vault_time/.34*PI))
+	gun.position+=Vector3(spring_arm.y*.18,-.004*clampf(vy*.12,-1.,1.),spring_arm.z*.28)*(1.-zoom*.87)
+	gun.rotation=spring_arm*(1.-zoom*.77)+Vector3(.071*kick,.092+.012*kick,-.55*tilt-.033*kick+arm_offset.x*2.7+.27*strike+.42*sin(vault_time/.34*PI)+low*.18)
+	if hero==10:
+		var lock=smoothstep(.04,.98,zoom)
+		gun.rotation=gun.rotation.lerp(Vector3(.008*kick,0,0),lock)
+		gun.position=gun.position.lerp(Vector3(0,-.14*.26,-.103+.002*kick),lock)
 	attempt_shot(dt)
 
 func brains(dt):
@@ -1030,7 +1315,7 @@ func brains(dt):
 	if dead<=0:all.append(player)
 	for a in units.duplicate():
 		if a.hp<=0:
-			if a.ward:continue
+			if a.ward or a.has("beast"):continue
 			if a.kind==1 and elapsed<a.back:continue
 			if a.kind==1:spawn(-1,1,1,-32)
 			units.erase(a)
@@ -1038,6 +1323,12 @@ func brains(dt):
 			continue
 		a.stun-=dt
 		if a.stun>0:continue
+		if a.has("beast"):
+			story.think(a,dt)
+			continue
+		if expedition and a.has("relay"):
+			ridge.guard(a,dt)
+			continue
 		var nearest=99.
 		var victim=null
 		for b in all:
@@ -1046,8 +1337,9 @@ func brains(dt):
 			if d<nearest and d<23 and clear_path(pos(a),pos(b)):
 				nearest=d
 				victim=b
+		if hero==4 and arts.distract(a,dt):continue
 		if a.ward:
-			var center=27.*a.ward
+			var center=ward_x*a.ward
 			var desired=Vector3(center+sin(elapsed*1.12)*2.65,0,-3.3+cos(elapsed*.92)*2.2)
 			if a.ward>0:desired=Vector3(center+sin(elapsed*.88)*2.55,0,-2.8+cos(elapsed*.91)*1.44)
 			if victim:
@@ -1103,6 +1395,11 @@ func brains(dt):
 					a.cd=1.29
 					for j in [-1,1]:launch_bolt(origin,end+Vector3(j*1.35,-.62,0),21,false)
 				elif a.ward==-1:a.cd=.61
+				elif a.kind==1 and volley<=0:
+					volley=4.8
+					for j in [-2,-1,1,2]:
+						launch_bolt(origin,end+cam.basis.x*j*.72-Vector3.UP*.43,18,true)
+					message("HEX VOLLEY    /    X TO PARRY")
 			else:
 				beam(origin,end,BLUE if a.side>0 else RED,.036)
 				damage(victim,amount)
@@ -1112,10 +1409,20 @@ func _process(dt):
 	ticks+=1
 	dt=min(dt,.06)
 	if mode=="play":
+		if campaign and story.reveal(dt):
+			canal.sync(detail_mode)
+			hud.queue_redraw()
+			return
 		elapsed+=dt
+		if tether>0. and dead<=0:beam(gun.global_position,hook_goal,GOLD,.025)
+		counter=maxf(0.,counter-dt)
+		counter_cd=maxf(0.,counter_cd-dt)
+		streak_time=maxf(0.,streak_time-dt)
+		volley-=dt
 		money+=int(elapsed*3)-int((elapsed-dt)*3)
 		banner-=dt
-		if elapsed>=wave*10:send_wave()
+		kill_flash=maxf(0.,kill_flash-dt)
+		if not expedition and not campaign and elapsed>=wave*10:send_wave()
 		for i in 4:cooldown[i]=max(0.,cooldown[i]-dt)
 		shield=max(0.,shield-dt)
 		boost=max(0.,boost-dt)
@@ -1131,6 +1438,7 @@ func _process(dt):
 	if mode=="over":
 		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 		mode="summary"
+	canal.sync(not expedition and detail_mode and mode=="play")
 	hud.queue_redraw()
 	if test and not practice:run_test()
 
@@ -1153,7 +1461,53 @@ func plate(x,y,w,h,tint,edge=8.):
 	pts.append(pts[0])
 	hud.draw_polyline(pts,Color("d9b17c81"),1.,true)
 
+func ability_icon(c,id,col):
+	var paths=[
+		[[-14,-8,5,-8,5,4,-14,4,-14,-8],[5,-4,18,-4],[-4,4,-12,16],[-4,4,4,16]],
+		[[-14,-13,-14,3,-8,12,8,12,14,3,14,-13],[8,-13,8,2,4,6,-4,6,-8,2,-8,-13]],
+		[[-16,11,-16,1,-7,-6,-7,1,2,-6,2,1,11,-6,11,-15,16,-15,16,11,-16,11]],
+		[[-16,-12,0,-6,0,12,-10,5,-16,-12],[16,-12,5,-8,5,9,12,4,16,-12]],
+		[[0,-12,-15,0,0,12,0,-12],[15,-12,2,0,15,12,15,-12]],
+		[[-14,-14,14,-14,-11,14,11,14,-14,-14]],
+		[[0,15,0,-14],[-15,-7,0,4,15,-7],[-12,5,0,13,12,5]],
+		[[-14,-6,-7,-13,0,-7,7,-13,14,-6,0,14,-14,-6]],
+		[[0,16,-15,1,-12,-11,0,1,12,-11,15,1,0,16],[0,1,0,-16]],
+		[[-9,9,-12,-3,-4,-11,8,-8,12,3,5,12,-9,9],[7,-9,13,-15,18,-12]],
+		[[-14,11,0,-8,14,11],[-12,0,0,-16,12,0]],
+		[[0,16,-11,8,-15,-6,-6,-1,2,-16,13,0,11,10,0,16],[0,16,0,3]],
+		[[-16,12,-12,-9,-5,9,0,-16,6,9,12,-9,16,12,-16,12]],
+		[[-17,-9,14,-9,6,-2,-10,-2],[-16,6,6,6,0,12,-11,12]],
+		[[0,-17,0,17],[-15,-9,15,9],[-15,9,15,-9],[-6,-12,0,-7,6,-12],[-6,12,0,7,6,12]],
+		[[-16,0,0,-11,16,0,0,11,-16,0],[-8,-15,8,15],[8,-15,-8,15]],
+		[[-14,-12,0,0,-14,12],[0,-12,14,0,0,12]],
+		[[-16,0,-8,-8,9,-9,16,0,9,9,-8,8,-16,0],[0,-16,0,16]],
+		[[-15,7,0,-7,15,7],[-15,-4,0,-17,15,-4],[0,-7,0,16]],
+		[[-10,16,-10,-15,14,-11,6,-5,14,1,-10,4]],
+		[[-15,-13,-15,4,0,16,15,4,15,-13,0,-7,-15,-13],[0,-7,0,16]]]
+	if id>=21:
+		hud.draw_arc(c,14,0,TAU,32,col,2,true)
+		for j in (id-19):
+			var dir=Vector2.UP.rotated(j*TAU/(id-19))
+			hud.draw_line(c+dir*6,c+dir*18,col,2,true)
+		return
+	for path in paths[id]:
+		var points=PackedVector2Array()
+		for n in range(0,path.size(),2):points.append(c+Vector2(path[n],path[n+1]))
+		hud.draw_polyline(points,col,2.6,true)
+
 func draw_hud():
+	if campaign and story.cinema>0:
+		story.title_card()
+		return
+	if hero==10 and mode=="play" and zoom>.7:
+		var sight=Vector2(640,360)
+		var red=Color("ff351c")
+		hud.draw_arc(sight,17,0,TAU,64,red,1.3,true)
+		hud.draw_circle(sight,1.55,red)
+		for j in 4:
+			var dir=Vector2.RIGHT.rotated(j*PI*.5)
+			hud.draw_line(sight+dir*15,sight+dir*22,red,1.6,true)
+	if clean_view and mode=="play":return
 	if mode=="summary":
 		summary_draw()
 		return
@@ -1173,8 +1527,9 @@ func draw_hud():
 			label("M    Return to hero selection and end this run",70,339,16)
 			label("C   Slide      R   Reload      V   Melee      B   Shop",70,373,16)
 			label("Hold Space at a ledge to mantle. Dash in the air.",70,403,17)
-			label("Escort sentinels to weaken armor. Fight within 18 m.",70,430,17)
+			label("X   Parry bolts    /    R again in green   Charged shots",70,430,17)
 			plate(702,228,448,254,INK)
+			label("F8    Hide HUD",740,510,15,GOLD)
 			label("HANDLING",733,266,21,GOLD)
 			label("←  →     Mouse sensitivity       %.1f ×"%sens,733,307,18)
 			label("↑   ↓      Vertical field of view    %d°"%int(wide),733,348,18)
@@ -1186,7 +1541,7 @@ func draw_hud():
 		label("WASD / ZQSD   Move     SPACE ×2   Jump     SHIFT   Dash",70,595,14)
 		label("LMB / Ctrl   Fire     RMB   Focus     ESC   Pause     F11   Fullscreen",70,622,14)
 		return
-	if hero==2 and zoom>.8:
+	if hero in [2,7] and zoom>.8:
 		var sight=Vector2(640,360)
 		hud.draw_arc(sight,564,0,TAU,164,Color("080914eb"),520,true)
 		hud.draw_arc(sight,305,0,TAU,128,GOLD,2,true)
@@ -1196,6 +1551,9 @@ func draw_hud():
 			for k in range(1,10):
 				var center=sight+dir*30*k
 				hud.draw_line(center-dir.orthogonal()*6,center+dir.orthogonal()*6,INK,2)
+	for j in jet_max:
+		rect(642-jet_max*17+j*34,405,30,3,INK)
+		rect(642-jet_max*17+j*34,405,30*(1. if jets>j else fuel_clock/2.6 if jets==j else 0.),3,BLUE)
 	lane_ui()
 	skill_ui()
 	if hurt>0 or shield>0:
@@ -1206,7 +1564,7 @@ func draw_hud():
 	var taken=[]
 	for kind in [1,2,3,0]:
 		for a in units:
-			if a.kind!=kind or a.hp<=0 or a.side>0:continue
+			if a.kind!=kind or a.hp<=0 or a.side>0 or a.has('parts') or not a.node.visible:continue
 			var d=cam.position.distance_to(pos(a))
 			if kind>=2 and (target(-1)!=a or abs(cam.position.x)>10.4):continue
 			if kind<2 and (d>26 or not clear_path(cam.position,pos(a))):continue
@@ -1224,18 +1582,24 @@ func draw_hud():
 			rect(p.x-width/2-2,p.y-2,width+4,9,INK)
 			rect(p.x-width/2,p.y,width*a.hp/a.max,5,RED)
 			if a.brand>0:label("◆",p.x+width*.5+3,p.y+6,18,COLORS[hero])
-			if kind:label(("HEX" if not a.ward else ("ORACLE" if a.ward<0 else "KILN")) if kind==1 else ("SPIRE" if kind==2 else "HEART")+" · %d m"%roundi(d),p.x-70,p.y-7,14,CREAM,140)
+			if kind and not a.has("beast"):label(("HEX" if not a.ward else ("ORACLE" if a.ward<0 else "KILN")) if kind==1 else ("SPIRE" if kind==2 else "HEART")+" · %d m"%roundi(d),p.x-70,p.y-7,14,CREAM,140)
 	for a in numbers.duplicate():
 		var age=elapsed-a[2]
 		if age>.57:numbers.erase(a)
 		elif not cam.is_position_behind(a[0]):
 			var q=cam.unproject_position(a[0])
 			label(a[1],q.x+18+age*40,q.y-age*117,22 if a[3] else 16,GOLD if a[3] else CREAM)
-	for j in 4:
+	for j in (0 if hero==10 and zoom>.6 else 4):
 		var axis=Vector2.RIGHT.rotated(j*PI/2+(PI/4 if hit>0 else 0))
 		hud.draw_line(Vector2(640,360)+axis*5,Vector2(640,360)+axis*16,INK,5,true)
 		hud.draw_line(Vector2(640,360)+axis*6,Vector2(640,360)+axis*14,RED if hit>0 else Color.WHITE,2.5,true)
 	plate(417,16,446,52,INK,16.)
+	if campaign:
+		label(story.PLACES[story.chapter],420,47,14,GOLD,165)
+		label("%02d   /   15"%mini(15,story.chapter*3+story.index+1),704,47,15,BLUE,142)
+	if expedition:
+		label("SKYLINE",427,48,16,BLUE,142)
+		label("%d m   ALT"%roundi(cam.position.y),708,48,15,GOLD,138)
 	for side in [1,-1]:
 		var a=target(side)
 		if a:
@@ -1248,7 +1612,22 @@ func draw_hud():
 		var wide=font.get_string_size(tip,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+32
 		rect(640-wide/2,104,wide,29,INK)
 		label(tip,340,125,16,GOLD,600)
-	if reload_time>0:label("RELOADING",540,425,14,CREAM,200)
+	if reload_time>0:
+		plate(538,396,204,44,INK)
+		label("RELOADING" if reload_attempt else "R   /   TIME RELOAD",538,415,13,CREAM,204)
+		rect(551,423,178,6,Color("574758"))
+		if not reload_attempt:rect(551+178*.63/1.28,423,178*.26/1.28,6,BLUE)
+		rect(551+178*(1.-reload_time/1.28),420,3,12,GOLD)
+	if counter>0:
+		hud.draw_arc(Vector2(640,360),53,-PI*.5,TAU*counter/.38-PI*.5,48,BLUE,4,true)
+	plate(1054,574,197,33,INK)
+	label("G   "+("Grapple" if hook_cd<=0 else "%.1f s"%hook_cd),1054,596,13,GOLD if hook_cd<=0 else CREAM,98)
+	rect(1152,582,1,16,Color("827562"))
+	label("X   "+("Riposte" if counter_cd<=0 else "%.1f s"%counter_cd),1153,596,13,BLUE if counter_cd<=0 else CREAM,98)
+	if primed>0:label(["BLAST","ARC","PIERCE"][hero%3]+"   x%d"%primed,1050,553,16,GOLD,202)
+	if streak_time>0 and streak>1:
+		label("CHAIN   x%d"%streak,1051,156,18,GOLD,201)
+		rect(1091,164,120*streak_time/4.,3,GOLD)
 	if shield>0 or boost>0:label("WARD  %.1f"%shield if shield>0 else "OVERDRIVE  %.1f"%boost,490,597,16,BLUE,300)
 	plate(26,614,316,72,INK)
 	portrait(hero,Rect2(32,620,60,60),true)
@@ -1267,19 +1646,22 @@ func draw_hud():
 		var x=482+104*i
 		var amount=clampf([1.-cooldown[0]/2.15,1.-cooldown[1]/7,1.-cooldown[2]/12,charge/100][i],0.,1.)
 		var key=["SHIFT","Q","E","F"][i]
-		var active=i==3 and spell_mode!=""
+		var active=i==3 and (spell_mode!="" or arts.ultimate>0)
 		if active:amount=1.
-		var col=GOLD if i==3 else BLUE
+		var col=GOLD if i==3 else COLORS[hero]
 		var center=Vector2(x,646)
 		var radius=37. if i==3 else 32.
 		hud.draw_circle(center,radius+4,Color("100e21f5"),true,-1,true)
 		hud.draw_arc(center,radius,0,TAU,64,Color("51485c"),3,true)
 		hud.draw_arc(center,radius,-PI/2,-PI/2+TAU*amount,64,col,3,true)
-		var sym=0 if not i else hero*3+i
-		hud.draw_texture_rect_region(glyphs,Rect2(x-26,620,52,52),Rect2(128*sym,0,128,128),col if amount>=1 and not active else Color("ffffff3b"))
+		var tone=col if amount>=1 and not active else Color("ffffff3b")
+		if hero>=3 and i:ability_icon(center,(hero-3)*3+i-1,tone)
+		else:
+			var sym=0 if not i else hero*3+i
+			hud.draw_texture_rect_region(glyphs,Rect2(x-26,620,52,52),Rect2(128*sym,0,128,128),tone)
 		if amount<1 or active:
 			var txt="%d%%"%charge if i==3 else "%.1f"%cooldown[i]
-			if active:txt="%d%%"%mini(100,int(stored/3.9)) if spell_mode=="nova" else "×%d"%echoes
+			if active:txt="%.1f"%arts.ultimate if arts.ultimate>0 else ("%d%%"%mini(100,int(stored/3.9)) if spell_mode=="nova" else "×%d"%echoes)
 			label(txt,x-34,652,18,CREAM,68)
 		plate(x-24,673,48,21,Color("100e21"),4.)
 		label(key,x-24,689,13,CREAM,48)
@@ -1399,14 +1781,21 @@ const ITEMS=[
 	["Borrowed time",620,"−25% Q and E cooldown"],
 	["Storm coil",870,"Every 5th hit arcs for 55"],
 	["Eclipse",550,"+50% ultimate charge"]]
-const ROLES=["VANGUARD","DUELIST","MARKSMAN"]
-const COLORS=[Color("69e5d6"),Color("c49aff"),Color("ffbf70")]
-const LORE=["Former prizefighter. Now the last warden of the furnace.","A courier who learned to outrun her own ghost.","A disgraced bell keeper hunting the voice beneath the city."]
+const ROLES=["VANGUARD","DUELIST","MARKSMAN","ENGINEER","INFILTRATOR","BOTANIST","FIREBRAND","CONTROLLER","CLOCKMAKER","COMMANDER","RIFLEMAN"]
+const COLORS=[Color("69e5d6"),Color("c49aff"),Color("ffbf70"),Color("e69459"),Color("92bbeb"),Color("afd987"),Color("ff995d"),Color("a6e2eb"),Color("eac279"),Color("e28180"),Color("e6c692")]
+const LORE=["Former prizefighter. Now the last warden of the furnace.","A courier who learned to outrun her own ghost.","A disgraced bell keeper hunting the voice beneath the city.","A railway fitter who turns scrap into a firing line.","A former stage double with a stolen second life.","A field surgeon cultivating the city's last seeds.","A rescue captain who marks a way through the blaze.","A polar scout who turns open streets into cover.","A watchmaker who built a miniature solar system.","An exiled officer rebuilding her company in the ruins.","A rooftop scout who marks targets through a holographic sight."]
 const MOVES=[
 	["Cone blast. Jump first for up to +68%.","Block 81% and store power for Q.","Pull foes in. Shoot to heat, F to burst."],
 	["Arc between 6 foes, leaving marks.","Drain marks to heal and recharge Q.","Rapid fire + 3 phase dashes with F."],
-	["Area stun. Headshots prolong marks.","Healing circle with rapid reloads.","Aim + F for 3 strikes. Marks amplify."]]
-const TALENTS=[["+65 damage","+2 s ward","+150 damage"],["+55 damage","+45 drain","+4 s duration"],["+1 s stun","+90 healing","+175 damage"]]
+	["Area stun. Headshots prolong marks.","Healing circle with rapid reloads.","Aim + F for 3 strikes. Marks amplify."],
+	["Auto turret tracks targets for 10s.","Mine pulls foes into turret range.","Deploy a rotating siege battery."],
+	["Leave a decoy that draws enemy fire.","Return to your position and health 3s ago.","Stop enemy fire and movement in a dome."],
+	["Root enemies in a patch of thorns.","Leech health from rooted enemies.","Grow a grove that heals allies and binds foes."],
+	["Lob a bomb that leaves burning ground.","Rocket jump and slam on landing.","Send a wave of fire down the lane."],
+	["Raise a wall to intercept enemy bolts.","Dash and leave a freezing trail.","Freeze a district. Shoot ice to shatter it."],
+	["Orbiting weights strike nearby enemies.","Refresh dash and accelerate your weapon.","Orbit three moons and rain meteors."],
+	["Call a scout to the central lane.","Plant a flag that repairs nearby allies.","Lead a reinforced assault with heavy troops."],["Mark visible foes. ADS hits gain 35%.","Refill magazine and both air boosts.","Aimed hits punch through the enemy line."]]
+const TALENTS=[["+65 damage","+2 s ward","+150 damage"],["+55 damage","+45 drain","+4 s duration"],["+1 s stun","+90 healing","+175 damage"],["-30% cooldown","-30% cooldown","+40% duration"],["-30% cooldown","-30% cooldown","+40% duration"],["-30% cooldown","-30% cooldown","+40% duration"],["-30% cooldown","-30% cooldown","+40% duration"],["-30% cooldown","-30% cooldown","+40% duration"],["-30% cooldown","-30% cooldown","+40% duration"],["-30% cooldown","-30% cooldown","+40% duration"],["-30% cooldown","-30% cooldown","+40% duration"]]
 var money=450
 var bag=[]
 var skills=[false,false,false]
@@ -1446,6 +1835,15 @@ func shop_input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.physical_keycode==KEY_B or e.keycode==KEY_ESCAPE:close_market()
 	if e is InputEventMouseButton and e.pressed and e.button_index==1:
+		if Rect2(1045,523,154,56).has_point(e.position):
+			if jet_max==3:recent="Flight kit equipped"
+			elif money<450:recent="Need %d more crowns"%(450-money)
+			else:
+				money-=450
+				jet_max=3
+				jets=3
+				recent="Third boost ready"
+			return
 		if Rect2(1045,592,154,56).has_point(e.position):close_market()
 		for i in 12:
 			if not cell(i).has_point(e.position):continue
@@ -1490,8 +1888,17 @@ func icon(i,x,y,n):
 	hud.draw_texture_rect_region(icons,Rect2(x,y,n,n),Rect2((i%4)*362,[0,351,696][int(i/4)],362,[350,343,374][int(i/4)]))
 
 func portrait(i,dest,face=false):
-	var src=Rect2(i*512+48,50,415,415) if face else Rect2(i*512+1,0,510,1024)
-	hud.draw_texture_rect_region(roster,dest,src)
+	var size=roster.get_size()/Vector2(5,2)
+	var src=Rect2(Vector2(i%5,i/5)*size+Vector2(2,2),size-Vector2(4,4))
+	if i==10:src=Rect2(Vector2.ZERO,pilot.get_size())
+	var ratio=dest.size.x/dest.size.y
+	if ratio>src.size.x/src.size.y:
+		src.position.y+=(src.size.y-src.size.x/ratio)*.28
+		src.size.y=src.size.x/ratio
+	else:
+		src.position.x+=(src.size.x-src.size.y*ratio)*.5
+		src.size.x=src.size.y*ratio
+	hud.draw_texture_rect_region(pilot if i==10 else roster,dest,src)
 
 func outline(r,c,b=1.):hud.draw_rect(r,c,false,b)
 
@@ -1531,27 +1938,46 @@ func shop_draw():
 			var locked=skills[i] or variant[i]
 			var col=BLUE if chosen else Color("746e77") if locked else GOLD
 			if not locked and Rect2(x,533+45*i,178,41).has_point(mouse):rect(x,533+45*i,164,41,Color("483a42"))
-			label(("✓ " if chosen else "")+([["+6 m range","Reset dash","Keep 32% charge"][i],TALENTS[hero][i]][1-branch]),x,559+45*i,14,col)
+			label(("✓ " if chosen else "")+([[("+4 s orbit" if hero==8 else "Call two scouts" if hero==9 else "+4 m range" if hero==7 else "+6 m range"),"Reset dash","Keep 32% charge"][i],TALENTS[hero][i]][1-branch]),x,559+45*i,14,col)
+	rect(1045,523,154,56,GOLD if jet_max==2 else BLUE)
+	label("BOOST III  /  450" if jet_max==2 else "BOOST III   ✓",1045,558,15,INK,154)
 	rect(1045,592,154,56,BLUE)
 	label("B   /   BACK",1045,627,16,INK,154)
+
+func switch_sky():
+	get_tree().set_meta("story",false)
+	get_tree().set_meta("expedition",not expedition)
+	get_tree().set_meta("grove",true)
+	get_tree().set_meta("choice",[hero,level_setting])
+	get_tree().reload_current_scene()
+
+func change_map():
+	get_tree().set_meta("story",false)
+	get_tree().set_meta("expedition",false)
+	get_tree().set_meta("grove",not wild)
+	get_tree().set_meta("choice",[hero,level_setting])
+	get_tree().reload_current_scene()
+
+func cast_rect(i):return Rect2(491+126*(i%6)+(63 if i>=6 else 0),69+275*(i/6),118,260)
 
 func roster_draw():
 	rect(0,0,1280,720,Color("0c0f19"))
 	var mouse=hud.get_local_mouse_position()
 	var accent=COLORS[hero]
-	for i in 3:
-		var r=Rect2(519+246*i,64,233,557)
+	for i in 11:
+		var r=cast_rect(i)
 		var selected=hero==i
 		var over=r.has_point(mouse)
-		portrait(i,Rect2(r.position.x,64,233,467))
-		for j in 80:rect(r.position.x,374+2*j,233,2,Color(.047,.059,.098,j/79.))
+		portrait(i,Rect2(r.position,Vector2(118,198)))
+		for j in 42:rect(r.position.x,r.position.y+156+j,118,1,Color(.047,.059,.098,j/41.))
 		if not selected: hud.draw_rect(r,Color(0,0,0,.1 if over else .38))
 		outline(r,COLORS[i] if selected or over else Color("393746"),2 if selected else 1)
-		if selected:rect(r.position.x,64,233,5,accent)
-		label(HEROES[i][0],r.position.x,537,30,CREAM,233,true)
-		label(ROLES[i],r.position.x,572,14,COLORS[i],233)
-		label("0%d"%(i+1),r.position.x,601,12,CREAM,233)
-	label("V E S P E R    /    G O U A C H E    6 . 0",51,77,14,GOLD)
+		if selected:rect(r.position.x,r.position.y,118,4,accent)
+		label(HEROES[i][0],r.position.x,r.position.y+218,18,CREAM,118,true)
+		label(ROLES[i],r.position.x,r.position.y+243,11,COLORS[i],118)
+		rect(r.position.x+5,r.position.y+8,23,23,INK)
+		label("K" if i==10 else str((i+1)%10),r.position.x+5,r.position.y+25,13,CREAM,23)
+	label("V E S P E R    /    "+(story.PLACES[story.chapter] if campaign else "SKYLINE" if expedition else "VERDANT HOLLOW" if wild else "AFTER RAIN"),51,77,14,GOLD)
 	label(kit[0].capitalize(),45,169,85,CREAM,0,true)
 	label(ROLES[hero]+"    /    "+str(kit[2])+" HP    /    "+kit[1].to_upper(),52,209,15,accent)
 	hud.draw_multiline_string(game_font,Vector2(52,246),LORE[hero],HORIZONTAL_ALIGNMENT_LEFT,412,18,-1,CREAM)
@@ -1560,17 +1986,20 @@ func roster_draw():
 		outline(Rect2(54,y,42,42),accent)
 		label(["Q","E","F"][i],54,y+28,19,accent,42)
 		label(kit[6+i],113,y+14,17,CREAM)
-		label(MOVES[hero][i],113,y+38,15,Color("c1c3d0"))
+		label(MOVES[hero][i],113,y+38,14,Color("c1c3d0"))
 	for j in 3:
 		rect(52+j*136,523,126,29,Color("38414a") if j==level_setting else INK)
 		label(["STORY","STANDARD","NIGHTMARE"][j],52+j*136,543,13,accent if j==level_setting else Color("a6a1a1"),126)
-	var key=kit[0]+str(level_setting)
+	var key=kit[0]+str(level_setting)+("_sky" if expedition else "_grove" if wild else "")
 	label("PERSONAL BEST    /    "+(str(progress.get_value(key,"best",0))+" s" if progress.has_section(key) else "—")+"      •      %d WINS"%progress.get_value(key,"wins",0),52,692,12,GOLD)
 	rect(52,559,400,62,accent.lightened(.16) if Rect2(52,559,400,62).has_point(mouse) else accent)
-	label("ENTER CROSSROADS",73,598,18,INK)
+	label("CHAPITRE   %02d   /   05"%(story.chapter+1) if campaign else "ENTER SKYLINE" if expedition else "ENTER VERDANT HOLLOW" if wild else "ENTER CROSSROADS",73,598,18,INK)
 	label("→",395,598,26,INK)
-	label(result if result else "Push the center or capture M and C for buffs.",51,658,15,CREAM)
-	label("1 – 3    Select     /     Enter    Deploy     /     B    Shop     /     Esc    Controls",519,658,15,Color("b1adbc"))
+	plate(52,628,400,40,INK)
+	label("TAB    /    "+("SWITCH TO CROSSROADS" if wild else "SWITCH TO VERDANT HOLLOW"),52,654,14,GOLD,400)
+	plate(491,614,752,32,INK)
+	label("M   /   CAMPAGNE       •       P   /   REPRENDRE       •       J   /   SKYLINE" if progress.has_section_key("story","checkpoint") else "M    /    CAMPAGNE      •      5 QUARTIERS     /     15 BOSS                  J    /    SKYLINE",491,635,14,GOLD,752)
+	label("1 – 0  /  K    Select     /     Enter    Deploy     /     B    Shop     /     Esc    Controls",519,675,15,Color("b1adbc"))
 
 
 
@@ -1594,10 +2023,13 @@ var level_setting=1
 const WAVE_NAMES=["RIFLEMEN","BULWARK","MARKSMAN","RAIDERS"]
 
 func surface(p):
+	if expedition:return ridge.ROUTE[ridge.checkpoint].y
+	if wild:return 0.
 	return 2.49*clampf((19.5-abs(p.z))/6.,0.,1.) if abs(p.x)>7.32 and abs(p.x)<10.55 else 0.
 
 func setup_lane():
-	tailor.district(self)
+	if expedition or campaign:return
+	if not wild:tailor.district(self)
 	for sign_x in [-1,1]:
 		var orb=from_blender("Tithe" if sign_x<0 else "Chalice",self)
 		orb.position=Vector3(sign_x*8.95,3.54,0)
@@ -1641,7 +2073,7 @@ func surge(a):
 	push=push.normalized()*.14
 	for j in 17:
 		var p=a.node.position+push
-		if abs(p.x-a.ward*27.)<3.42 and abs(p.z)<40:a.node.position=p
+		if abs(p.x-a.ward*ward_x)<3.42 and abs(p.z)<40:a.node.position=p
 	a.stun=.62
 
 var plasma_mat
@@ -1706,7 +2138,16 @@ func bell_tick(dt):
 			sfx(112,.95)
 
 func lane_tick(dt):
+	if campaign:
+		melee=maxf(0.,melee-dt)
+		story.tick(dt)
+		return
+	if expedition:
+		melee=maxf(0.,melee-dt)
+		ridge.tick(dt)
+		return
 	ward_tick(dt)
+	if wild:grove.travel(dt)
 	bell_tick(dt)
 	melee=maxf(0,melee-dt)
 	for i in 2:
@@ -1716,7 +2157,7 @@ func lane_tick(dt):
 		crystal.visible=flags[i]<=0
 		halo.visible=crystal.visible
 		crystal.rotation.y=.27*sin(elapsed*1.62)+(.54 if i==0 else -.54)
-		crystal.position.y=3.59+sin(elapsed*3.)*.085
+		crystal.position.y=(1.34 if wild else 3.59)+sin(elapsed*3.)*.085
 		halo.position=crystal.position
 		halo.rotation.y=elapsed
 		if dead<=0 and crystal.visible and crystal.position.distance_to(cam.position)<1.56:
@@ -1754,6 +2195,13 @@ func lane_tick(dt):
 		warnings.erase(w)
 
 func lane_ui():
+	if campaign:
+		story.ui()
+		return
+	if expedition:
+		ridge.ui()
+		return
+	hunt_ui()
 	city_map()
 	plate(1048,20,206,62,INK)
 	label("NEXT   /   "+WAVE_NAMES[wave%4],1048,43,13,GOLD,206)
@@ -1784,10 +2232,10 @@ func lane_ui():
 		var spot=pickups[i][0].position
 		if cam.is_position_behind(spot) or cam.position.distance_to(spot)>24:continue
 		var pt=cam.unproject_position(spot+Vector3.UP*.95)
-		if pt.x<65 or pt.x>1215 or pt.y<140 or pt.y>510:continue
+		if pt.x<225 or pt.x>1215 or pt.y<140 or pt.y>510:continue
 		rect(pt.x-62,pt.y-17,124,23,INK)
 		label((["BANK +285","RESTORE"][i] if flags[i]<=0 else "%ds"%ceili(flags[i])),pt.x-62,pt.y,13,GOLD if not i else BLUE,124)
-	if abs(cam.position.x)<10. and elapsed<3 and notice<=0 and spell_mode=="" and hurt<0 and fired==0:
+	if abs(cam.position.x)<10. and elapsed<1 and notice<=0 and spell_mode=="" and hurt<0 and fired==0:
 		rect(417,530,446,29,INK)
 		label("SPACE ×2   JUMP     /     C   SLIDE     /     HOLD SPACE   VAULT",417,550,14,CREAM,446)
 	for i in 4:rect(106+55*i,675,51,3,BLUE if points>i else Color("52445b"))
@@ -1808,7 +2256,7 @@ func punch():
 
 func archive(win):
 	if test or practice:return
-	var key=kit[0]+str(level_setting)
+	var key=kit[0]+str(level_setting)+("_sky" if expedition else "_grove" if wild else "")
 	var old=progress.get_value(key,"best",0)
 	if win:
 		progress.set_value(key,"wins",progress.get_value(key,"wins",0)+1)
@@ -1846,7 +2294,7 @@ func summary_draw():
 	portrait(hero,Rect2(125,52,309,616))
 	outline(Rect2(125,52,309,616),COLORS[hero])
 	var accent=BLUE if win_state else RED
-	label("L A N T E R N   R O W     /     "+["STORY","STANDARD","NIGHTMARE"][level_setting],571,105,14,GOLD)
+	label(("VERDANT HOLLOW     /     " if wild else "CROSSROADS     /     ")+["STORY","STANDARD","NIGHTMARE"][level_setting],571,105,14,GOLD)
 	label("Victory" if win_state else "Defeat",566,198,85,accent,0,true)
 	label(kit[0]+"     /     RANK %d     /     %d:%02d"%[rank,int(elapsed/60),int(elapsed)%60],574,246,18,CREAM)
 	if win_state and (not old_best or old_best>elapsed):label("PERSONAL BEST",975,246,15,GOLD)
@@ -1871,9 +2319,24 @@ var bracer
 var clip
 var wrist
 var socket
-var spin=0.
-var turn=0.
 var library={}
+
+func field_material(m):
+	var b=ShaderMaterial.new()
+	b.resource_name=m.resource_name
+	b.shader=preload("res://field.gdshader")
+	var soft=m.metallic<.14
+	var fabric=art.maps("brown_leather")
+	var steel=art.maps("metal_plate_02")
+	b.set_shader_parameter("pigment",m.albedo_color)
+	b.set_shader_parameter("metal",m.metallic)
+	b.set_shader_parameter("fabric",float(soft))
+	b.set_shader_parameter("timber",float("Walnut" in m.resource_name))
+	b.set_shader_parameter("patina",steel[2])
+	b.set_shader_parameter("grain",fabric[2])
+	b.set_shader_parameter("relief",fabric[1] if soft else steel[1])
+	if m.emission_enabled:b.set_shader_parameter("flame",m.emission*m.emission_energy_multiplier)
+	return b
 
 func from_blender(id,parent):
 	if not library.has(id):
@@ -1886,10 +2349,13 @@ func from_blender(id,parent):
 			for i in piece.mesh.get_surface_count():
 				var m=piece.mesh.surface_get_material(i)
 				if not m:continue
-				if ("iron" in m.resource_name or "steel" in m.resource_name) and id in ["Oracle","Hex","Kiln","Watch","Lancer","CableCar","Dynamos","Rook","Wisp","Vicar"]:
+				if id.begins_with("Field") or id in ["Ranger","Runner","Marshal"]:
+					piece.mesh.surface_set_material(i,field_material(m))
+					continue
+				if ("iron" in m.resource_name or "steel" in m.resource_name) and id in ["Oracle","Marshal","Kiln","Ranger","Runner","CableCar","Dynamos","Rook","Wisp","Vicar"]:
 					m.albedo_texture=art.maps("metal_plate_02")[0]
 					m.albedo_color=m.albedo_color.lightened(.21)
-				if id in ["Oracle","Hex","Kiln","Watch","Lancer"]:
+				if id in ["Oracle","Marshal","Kiln","Ranger","Runner"]:
 					m.rim_enabled=true
 					m.rim=.24
 					m.rim_tint=.43
@@ -1958,6 +2424,24 @@ func build_collision():
 	motor.floor_constant_speed=true
 	motor.max_slides=6
 	add_child(motor)
+	if expedition:return
+	if wild:
+		solid(Vector3(0,-.5,0),Vector3(200,1,188))
+		for p in cover:solid(p,Vector3(2.78,2.1,3.8))
+		for k in [-1,1]:
+			solid(Vector3(98*k,6,0),Vector3(1,18,190))
+			solid(Vector3(0,6,92*k),Vector3(200,18,1))
+			if campaign:continue
+			var circle=hoop(Vector3(ward_x*k,.08,0),dyes[0 if k<0 else 1])
+			circle.scale=Vector3.ONE*4.4
+			rings.append(circle)
+			var temple=from_blender("Meridian" if k<0 else "Crucible",self)
+			temple.position=Vector3(ward_x*k,0,-13)
+			barrier(temple.position+Vector3.UP*5,Vector3(8,10,8))
+			for z in [23,38]:
+				var wall=solid(Vector3(0,2.4,k*z),Vector3(3.55,4.8,3.55))
+				objective_bodies.append([wall,k,2 if z==23 else 3])
+		return
 	solid(Vector3(0,-.5,0),Vector3(74,1,100))
 	crossroads()
 	for location in cover:solid(location,Vector3(2.78,2.1,3.8))
@@ -2013,6 +2497,12 @@ var want_vault=0.
 var mantle_speed=0.
 
 func reset_motion():
+	jets=jet_max
+	fuel_clock=0.
+	wall_memory=0.
+	burst_time=0.
+	tether=0.
+	hook_pending=false
 	glide=0.
 	glide_side=0.
 	spring_time=0.
@@ -2062,9 +2552,35 @@ func try_mantle(wish):
 		return true
 	return false
 
+func grapple():
+	if hook_cd>0:return
+	var ray=PhysicsRayQueryParameters3D.create(cam.position,cam.position-cam.global_basis.z*36.,1,[motor.get_rid()])
+	var result=get_world_3d().direct_space_state.intersect_ray(ray)
+	if result.is_empty() or cam.position.distance_to(result.position)<3.:
+		message("G    /    AIM AT A SURFACE WITHIN 36 M")
+		return
+	hook_goal=result.position
+	tether=minf(1.12,cam.position.distance_to(hook_goal)/28.)
+	hook_cd=4.
+	air_dash=true
+	slide=0.
+	sfx(240,.23)
+
 func _physics_process(dt):
+	if campaign and story.cinema>0:return
 	if mode!="play" or dead>0 or not is_processing():return
+	hook_cd=maxf(0.,hook_cd-dt)
+	if hook_pending:
+		hook_pending=false
+		grapple()
 	var grounded=motor.is_on_floor()
+	wall_memory=maxf(0.,wall_memory-dt)
+	burst_time=maxf(0.,burst_time-dt)
+	if jets<jet_max:
+		fuel_clock+=dt*(2.5 if grounded else 1.)
+		if fuel_clock>=2.6:
+			jets+=1
+			fuel_clock=0.
 	if grounded and spring_time<=0:
 		for pad in lifts:
 			if motor.position.distance_to(pad)<1.36:
@@ -2078,7 +2594,18 @@ func _physics_process(dt):
 	var wish=direction()
 	if dash_queue>0:
 		dash_queue=maxf(0.,dash_queue-dt)
-		if cooldown[0]<=.015 and (air_dash or grounded):
+		if not grounded and jets>0 and burst_time<=0:
+			dash_queue=0.
+			jets-=1
+			burst_time=.32
+			tether=0.
+			dash=0.
+			var thrust=wish if wish.length()>.1 else Vector3.FORWARD.rotated(Vector3.UP,cam.rotation.y)
+			locomotion=(locomotion*.56+thrust*16.).limit_length(25.)
+			vy=maxf(vy,8.5+maxf(0.,-cam.basis.z.y)*7.)
+			arts.burst(motor.position,COLORS[hero],14,4.)
+			sfx(240,.23)
+		elif grounded and cooldown[0]<=.015:
 			dash_queue=0.
 			air_dash=grounded
 			dash=.18
@@ -2115,7 +2642,7 @@ func _physics_process(dt):
 			want_vault=0.
 			jumps=1
 		return
-	var speed=(9.4 if hero==1 else 8.25)*(1.2 if 6 in bag else 1.)*(1.-zoom*.32)
+	var speed=(1.34 if wild and abs(cam.position.x)>9. else 1.)*(9.4 if hero==1 else 8.25)*(1.2 if 6 in bag else 1.)*(1.-zoom*.32)
 	var sliding=slide>0
 	if (queued_slide or crouched) and grounded and slide_wait<=0 and dash<=0 and locomotion.length()>3.25:
 		slide=.68
@@ -2142,23 +2669,28 @@ func _physics_process(dt):
 			accel=21.
 		locomotion=locomotion.move_toward(wish*speed,accel*dt)
 	elif wish.length_squared()>.1:
-		var retained=maxf(speed,locomotion.length()-dt*1.95)
+		var retained=maxf(speed,locomotion.length()-dt*.74)
 		var force=55. if wish.dot(locomotion)>0 else 69.
 		locomotion=locomotion.move_toward(wish*retained,dt*force)
 	else:
-		locomotion=locomotion.move_toward(Vector3.ZERO,dt*12.)
+		locomotion=locomotion.move_toward(Vector3.ZERO,dt*4.8)
 	if jump_buffer>0:
-		var wall=not grounded and motor.is_on_wall() and spring<=0
+		var wall=not grounded and motor.is_on_wall() and spring<=0 and (wall_memory<=0 or wall_axis.dot(motor.get_wall_normal())<.65)
 		if grace>0 or wall or jumps>0:
 			if wall:
-				locomotion+=motor.get_wall_normal()*8.
+				wall_axis=motor.get_wall_normal()
+				wall_memory=1.35
+				locomotion=locomotion.slide(wall_axis)*.94+wall_axis*11.
+				jets=mini(jet_max,jets+1)
+				jumps=1
+				sfx(303,.14)
 				spring=.36
 				glide=0.
 			elif grace<=0:
 				jumps-=1
-				locomotion+=wish*1.52
+				locomotion=(locomotion+wish*4.2).limit_length(25.)
 				sfx(303,.14)
-			vy=8.85 if sliding or wall else 8.3
+			vy=12. if wall else (10.8 if sliding else 9.8)
 			if sliding:locomotion+=wish*1.25
 			jump_buffer=0
 			grace=0
@@ -2167,6 +2699,9 @@ func _physics_process(dt):
 	jump_buffer=maxf(0.,jump_buffer-dt)
 	low=move_toward(low,1. if slide>0 else 0.,dt*7.7)
 	vy=maxf(-31.,vy-(21. if vy>0 else 26.)*dt)
+	if not grounded and crouched and dash<=0 and tether<=0:
+		vy=move_toward(vy,-18.,dt*55.)
+		locomotion=locomotion.move_toward(Vector3.ZERO,dt*34.)
 	var skate=0.
 	if not grounded and glide>0. and spring<=0 and motor.is_on_wall() and Input.is_physical_key_pressed(KEY_SPACE) and dash<=0:
 		var normal=motor.get_wall_normal()
@@ -2185,6 +2720,16 @@ func _physics_process(dt):
 		dash=maxf(0.,dash-dt)
 		if not grounded:vy=maxf(vy,-1.7)
 		if dash<=0:locomotion=dash_dir*10.3
+	if tether>0.:
+		var pull=hook_goal-(motor.position+Vector3.UP*1.35)
+		if dash>0 or pull.length()<1.55:
+			tether=0.
+		else:
+			tether=maxf(0.,tether-dt)
+			var tow=pull.normalized()*29.
+			move=Vector3(tow.x,0,tow.z)
+			locomotion=move*.48
+			vy=tow.y+3.
 	motor.velocity=move+Vector3.UP*vy
 	motor.move_and_slide()
 	current_foot=motor.position
@@ -2215,7 +2760,7 @@ func track_camera(dt):
 	var foot=last_foot.lerp(current_foot,Engine.get_physics_interpolation_fraction())
 	camera_rise=lerpf(camera_rise,clampf(vy*.008,-.09,.07),1.-exp(-dt*15.))
 	cam.position=foot+Vector3.UP*(1.55-landing*.69-low*.54-camera_rise+.008*sin(2*walk)*visual_step*(1.-zoom)*float(camera_roll))
-	cam.rotation.z=(bank_angle*.54+glide_side*.072)*(1.-zoom) if camera_roll else 0.
+	cam.rotation.z=lerpf(cam.rotation.z,(bank_angle*.54+glide_side*.072+spring_arm.y*.22)*(1.-zoom) if camera_roll else 0.,1.-exp(-dt*15.))
 	sway=sway.lerp(Vector2.ZERO,1-exp(-14*dt))
 
 
@@ -2255,9 +2800,9 @@ void sky(){
 	skymat.set_shader_parameter("city",acquire("skyline"))
 	env.sky.sky_material=skymat
 	env.glow_enabled=false
-	env.glow_intensity=.89
-	env.glow_bloom=.044
-	env.glow_hdr_threshold=.91
+	env.glow_intensity=.62
+	env.glow_bloom=.012
+	env.glow_hdr_threshold=1.18
 	env.glow_strength=1.05
 	env.ssr_enabled=false
 	env.ssr_max_steps=72
@@ -2268,9 +2813,9 @@ void sky(){
 	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure=.98
 	env.tonemap_white=4.
-	env.fog_light_color=Color("636683")
+	env.fog_light_color=Color("656faf")
 	env.fog_light_energy=.75
-	env.fog_density=.0095
+	env.fog_density=.012
 	env.fog_sky_affect=.0
 	env.ambient_light_energy=.52
 	env.ambient_light_color=Color("8da1d1")
@@ -2439,7 +2984,40 @@ func contact(parent,size,depth,local_height):
 	mark.position.y=local_height
 	return mark
 
+func drifting_leaves():
+	var leaves=GPUParticles3D.new()
+	var wind=ParticleProcessMaterial.new()
+	wind.emission_shape=ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	wind.emission_box_extents=Vector3(10,2,44)
+	wind.direction=Vector3(.63,-1.,.2)
+	wind.gravity=Vector3(0,-.045,0)
+	wind.spread=26
+	wind.initial_velocity_min=.85
+	wind.initial_velocity_max=1.35
+	wind.angle_min=-180
+	wind.angle_max=180
+	wind.angular_velocity_min=-155
+	wind.angular_velocity_max=140
+	wind.turbulence_enabled=true
+	wind.turbulence_noise_strength=1.3
+	wind.turbulence_noise_speed=Vector3(.4,.1,.25)
+	leaves.process_material=wind
+	leaves.amount=360
+	leaves.lifetime=11
+	leaves.preprocess=9
+	leaves.position=Vector3(-3,8,0)
+	leaves.visibility_aabb=AABB(Vector3(-16,-14,-50),Vector3(38,20,100))
+	leaves.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var leaf=QuadMesh.new()
+	leaf.size=Vector2(.095,.16)
+	var foil=ShaderMaterial.new()
+	foil.shader=preload("res://leaf.gdshader")
+	leaf.material=foil
+	leaves.draw_pass_1=leaf
+	add_child(leaves)
+
 func street_atmosphere():
+	drifting_leaves()
 	var img=Image.create(96,96,false,Image.FORMAT_RGBA8)
 	for y in 96:
 		for x in 96:
@@ -2480,6 +3058,7 @@ func street_atmosphere():
 	dust.visibility_aabb=AABB(Vector3(-12,-7,-45),Vector3(24,18,90))
 	dust.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(dust)
+	if wild:return
 	var title=SystemFont.new()
 	title.font_names=PackedStringArray(["Georgia"])
 	title.font_weight=800
@@ -2594,14 +3173,17 @@ func weathering():
 		add_child(steam)
 
 func tune():
-	cam.environment.ssr_enabled=false
+	if finish_pass:finish_pass.set_shader_parameter("shafts",detail_mode and not expedition)
+	cam.environment.volumetric_fog_enabled=wild and detail_mode
+	cam.environment.ssr_enabled=detail_mode and (campaign or not wild)
+	cam.environment.glow_enabled=detail_mode
 	cam.environment.ssao_enabled=detail_mode
 	get_viewport().msaa_3d=Viewport.MSAA_4X if detail_mode else Viewport.MSAA_2X
 	get_viewport().screen_space_aa=Viewport.SCREEN_SPACE_AA_DISABLED
 	for light in get_children():
 		if light is DirectionalLight3D and light.shadow_enabled:
 			light.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			light.directional_shadow_max_distance=36 if detail_mode else 23
+			light.directional_shadow_max_distance=(96 if wild else 36) if detail_mode else 23
 
 var blocks=[]
 var guards=[null,null]
@@ -2735,11 +3317,44 @@ func ward_tick(dt):
 				holds[i]=52.
 				rings[i].material_override.albedo_color=BLUE
 				message("MERIDIAN    /    REGEN + CHARGE" if not i else "CRUCIBLE    /    ARMOR DOWN + HEAVIES")
+				if not claimed[i] and claimed[1-i]:
+					money+=500
+					message("BOTH WARDS CLAIMED    /    +500")
+				claimed[i]=true
 				pulse(point,6.,BLUE)
 				sfx(824,.4)
 		else:control[i]=maxf(0.,control[i]-dt*.65)
 
 func city_map():
+	if wild:
+		plate(26,104,151,170,INK)
+		var center=Vector2(101,188)
+		hud.draw_circle(center+Vector2(-29,19),14,Color("277685"))
+		if grove.attuned<7.:
+			hud.draw_circle(center+Vector2(-29,19),4,GOLD)
+			if grove.attuned>0:
+				plate(505,185,270,43,INK)
+				label("DODGE   /   LAKE TRIAL   %.1f s"%(7.-grove.attuned),505,205,15,GOLD,270)
+				rect(516,215,248*grove.attuned/7.,4,BLUE)
+			elif abs(cam.position.x)<48.:
+				plate(26,281,151,35,INK)
+				label("LAKE    /    +85 LIFE",26,304,13,GOLD,151)
+		hud.draw_line(center-Vector2(0,31),center+Vector2(0,31),Color("645457"),6)
+		for p in grove.gates:hud.draw_circle(center+Vector2(p.x,p.z)*.69,3,GOLD)
+		for i in 2:
+			var at=center+Vector2(signs[i]*46,0)
+			hud.draw_circle(at,8,BLUE if holds[i]>0 else dyes[i])
+			label("M" if not i else "C",at.x-10,at.y+4,12,INK,20)
+			if abs(cam.position.x-signs[i]*ward_x)<10:
+				plate(26,281,151,35,INK)
+				label(("SECURED  %ds"%ceili(holds[i]) if holds[i]>0 else "HOLD  %d%%"%int(control[i]*50)) if guards[i].hp<=0 else "DEFEAT GUARD",26,304,14,GOLD,151)
+		for a in units:
+			if a.hp>0:hud.draw_circle(center+Vector2(a.node.position.x,a.node.position.z)*.69,3 if a.kind else 1.4,BLUE if a.side>0 else RED)
+		var here=center+Vector2(cam.position.x,cam.position.z)*.69
+		hud.draw_circle(here,4,Color.WHITE)
+		hud.draw_line(here,here+Vector2.UP.rotated(-cam.rotation.y)*10,Color.WHITE,2)
+		label("RINGS   /   PORTALS",26,258,12,GOLD,151)
+		return
 	var mid=Vector2(94,187)
 	plate(26,104,136,170,Color("141024da"))
 	for x in [-27,0,27]:
@@ -2758,7 +3373,7 @@ func city_map():
 		hud.draw_circle(Vector2(x,187),8,c)
 		label("M" if not i else "C",x-10,191,12,INK,20)
 		if holds[i]>0:label("%ds"%ceili(holds[i]),x-20,214,13,BLUE,40)
-		if abs(cam.position.x-signs[i]*27)<8. and holds[i]<=0:
+		if abs(cam.position.x-signs[i]*ward_x)<8. and holds[i]<=0:
 			var txt="DEFEAT "+("ORACLE" if not i else "KILN") if guards[i].hp>0 else ("STAND IN THE RING" if control[i]<=0 else "CAPTURING   %d%%"%int(control[i]*50))
 			plate(26,281,168,55,INK)
 			label(names[i],26,301,15,c,168)
@@ -2926,20 +3541,26 @@ func paint(m,id):
 		brush.set_shader_parameter("relief",m.normal_texture)
 		brush.set_shader_parameter("bump",m.normal_scale*.66)
 	brush.set_shader_parameter("metal",m.metallic)
-	brush.set_shader_parameter("focus",1. if id in ["Oracle","Hex","Kiln","Watch","Lancer","Rook","Wisp","Vicar"] else .0)
-	brush.set_shader_parameter("scale",4. if id=="City" else (.48 if id in ["Oracle","Kiln","Watch","Hex","Lancer"] else 1.))
+	brush.set_shader_parameter("focus",1. if id.begins_with("Field") or id in ["Oracle","Marshal","Kiln","Ranger","Runner","Rook","Wisp","Vicar"] else .0)
+	brush.set_shader_parameter("scale",2.3 if id.begins_with("Field") else 4. if id=="City" else (.48 if id in ["Oracle","Kiln","Watch","Hex","Lancer"] else 1.))
 	paper_cache[m]=brush
 	return brush
 
+var clean_view=false
+var finish_pass
 func etch():
 	var overlay=MeshInstance3D.new()
 	var screen=QuadMesh.new()
 	screen.size=Vector2(2,2)
 	overlay.mesh=screen
+	overlay.layers=2
 	overlay.extra_cull_margin=4096.
 	overlay.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var ink=ShaderMaterial.new()
 	ink.shader=preload("res://engraving.gdshader")
+	finish_pass=ink
+	ink.set_shader_parameter("forest",wild)
+	ink.set_shader_parameter("shafts",detail_mode and not expedition)
 	ink.render_priority=-127
 	overlay.material_override=ink
 	cam.add_child(overlay)

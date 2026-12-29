@@ -1,4 +1,52 @@
-# Vesper · Gouache 6.0
+# Vesper · The Company
+
+![Sélection des dix héros](outputs/Company.jpg)
+
+Sélectionner un portrait ou utiliser les touches 1 à 0. Sur AZERTY, A et E déclenchent les techniques. F active l’ultime une fois la jauge pleine. B ouvre la boutique et les spécialisations.
+
+| Héros | Arme | Techniques | Ultime |
+|---|---|---|---|
+| Rook | Breakwater | Onde de choc, absorption | Attirer les adversaires, charger puis faire détoner la zone avec F |
+| Wisp | Carabine | Éclairs en chaîne, siphon de marques | Tir accéléré et trois traversées avec F |
+| Vicar | Fusil de précision | Marquage, sanctuaire | Désigner trois frappes avec F |
+| Rivet | Riveteuse | Tourelle autonome, mine magnétique | Déployer une batterie mobile autour d’un point |
+| Veil | Pistolet silencieux | Leurre, retour de trois secondes | Suspendre les combattants et les tirs adverses dans un dôme |
+| Briar | Arbalète | Ronces, ponction des cibles prises | Faire pousser un bosquet qui immobilise et soigne |
+| Cinder | Canon à fusées | Bombe incendiaire, saut à impact | Propager un front de flammes |
+| Rime | Fusil polaire | Mur pare-balles, esquive glacée | Geler une zone et briser la glace au tir |
+| Tempo | Revolver | Satellites, accélération | Faire graviter trois lunes qui bombardent les ennemis |
+| Sable | Fusil de service | Éclaireur, étendard de soin | Faire avancer quatre soldats lourds sous une aura de soutien |
+
+Les scripts Blender Armory.py et Patrol.py emploient Workshop.py pour générer les armes et les patrouilles. Les modèles livrés intègrent aussi une passe d’occlusion calculée avec BakeAO.py. Les portraits sont dans cast.png.
+
+## Verdant Hollow
+
+![Le lac et les ruines](outputs/Grove-Lake.jpg)
+
+Ouvrir **Verdant Hollow.cmd** pour démarrer sur la carte végétale, ou **Jouer.cmd** pour la ville. Dans la sélection de héros, Tab change de carte. En partie, Échap puis M permet de revenir à la sélection. Les records sont séparés par carte, héros et difficulté.
+
+- G lance un grappin sur une surface solide à moins de 36 m. Maj permet de rompre la traction par une esquive.
+- X pare les projectiles pendant 0,38 s. Viser un adversaire pour lui renvoyer les dégâts. Une parade réussie donne deux tirs chargés.
+- R recharge. Appuyer à nouveau sur R dans la zone verte donne trois obus explosifs à Rook, six tirs en chaîne à Wisp ou deux tirs perforants à Vicar.
+- Deux éliminations en moins de quatre secondes rendent l’esquive disponible et donnent au moins un tir chargé.
+- Dans Verdant Hollow, traverser les anneaux dorés pour rejoindre les quartiers éloignés. Au sud-ouest, rester sept secondes dans le cercle du lac et esquiver les projectiles. La bénédiction octroie 85 PV, soigne, remplit l’ultime et charge la première balle de chaque rechargement normal jusqu’à la fin de la partie. Le lac est traversable à pied.
+- Les reflets planaires et la brume volumétrique nécessitent le mode Détail. Échap puis F7 change de mode.
+
+Le modèle des arbres et son générateur Elder.py se trouvent dans outputs/Blender.
+
+## After Rain
+
+![Broadway après la pluie](outputs/Broadway.jpg)
+
+Lancer **Jouer.cmd** pour cette version locale. Le lien de téléchargement 6.0 ci-dessous correspond à la version précédente.
+
+Chaque ennemi que vous éliminez personnellement donne +2 % de dégâts pour la partie, jusqu’à +30 %. Le bonus se cumule avec le rang et survit à la mort. Les bâtiments et les éliminations alliées ne comptent pas. La cinquième élimination rapporte 250 pièces supplémentaires.
+
+Suivez la flèche vers Crucible, battez Kiln et tenez le cercle deux secondes pour désactiver le blindage pendant 52 secondes. Capturer aussi Meridian rapporte 500 pièces supplémentaires une fois par partie, dans les deux ordres. Vous pouvez également escorter vos sentinelles. Brisez la flèche ennemie puis détruisez le cœur à moins de 18 m.
+
+Le mode Détail active les reflets et le halo lumineux. Échap puis F7 permet de basculer en mode rapide.
+
+## Version d’origine · Gouache 6.0
 
 FPS solo en vue subjective sous Godot 4.8. Trois héros, deux quartiers à capturer, une voie centrale, une boutique et des vagues d’adversaires.
 

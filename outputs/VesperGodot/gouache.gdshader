@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode specular_disabled, cull_disabled;
+render_mode cull_disabled;
 uniform vec4 pigment : source_color = vec4(1.);
 uniform vec4 flame : source_color = vec4(0.);
 uniform vec2 repeat_uv=vec2(1.);
@@ -45,21 +45,25 @@ void fragment(){
  ALBEDO=base*inkline*1.12;
  NORMAL=n;
  NORMAL_MAP=texture(relief,uv).rgb;
- NORMAL_MAP_DEPTH=bump;
+ NORMAL_MAP_DEPTH=bump*1.76;
  METALLIC=0.;
- SPECULAR=0.;
- ROUGHNESS=1.;
+ SPECULAR=.18+.49*metal;
+ ROUGHNESS=clamp(.83-.59*metal+.21*(dry-.5),.18,1.);
  vec3 bounce=mix(vec3(.004,.004,.012),vec3(.048,.059,.093),cloth*cloth)*(.23+.65*focus);
  bounce+=vec3(.053,.054,.072)*focus*visibility*(.16+.84*smoothstep(-.26,.84,dot(n,normalize(vec3(-.84,.55,.09)))));
  bounce+=vec3(.045,.03,.016)*smoothstep(.59,.87,vertical)*visibility*focus;
  bounce+=vec3(.031,.052,.086)*smoothstep(.52,.92,dot(n,normalize(vec3(.83,.43,-.23))))*focus*visibility;
  
- EMISSION=flame.rgb*.81+base*(.12+.09*focus)+bounce*(1.-smoothstep(.004,.145,tone));
+ float rim=pow(1.-v,3.)*focus*visibility;
+ EMISSION=rim*mix(vec3(.09,.36,.52),vec3(.62,.27,.078),smoothstep(-.4,.4,n.x))+flame.rgb*.81+base*(.12+.09*focus)+bounce*(1.-smoothstep(.004,.145,tone));
 }
 void light(){
  float nl=dot(NORMAL,LIGHT);
  float band=.24*smoothstep(-.38,.05,nl)+.52*smoothstep(.04,.23,nl)+.28*smoothstep(.59,.82,nl);
  vec3 shift=mix(vec3(.58,.68,1.02),vec3(1.,.945,.84),smoothstep(.05,.4,nl));
  float power=LIGHT_IS_DIRECTIONAL?ATTENUATION:min(ATTENUATION,.86)*.89;
+ vec3 half_dir=normalize(LIGHT+VIEW);
+ float gloss=pow(max(0.,dot(NORMAL,half_dir)),mix(12.,112.,metal));
+ SPECULAR_LIGHT+=LIGHT_COLOR*power*gloss*(.034+metal*.74)*mix(vec3(1.),ALBEDO*2.4,.53*metal);
  DIFFUSE_LIGHT+=ALBEDO*shift*LIGHT_COLOR*power*band*.31831;
 }

@@ -43,7 +43,16 @@ func read_art():
 			mat.emission_texture=mat.albedo_texture
 			mat.emission=Color("ffbe77")
 			mat.emission_energy_multiplier=.72
-		mats[id]=mat
+		if id in ["11","12"]:
+			var wet=ShaderMaterial.new()
+			wet.shader=preload("res://rainstone.gdshader")
+			wet.set_shader_parameter("stone",mat.albedo_texture)
+			wet.set_shader_parameter("grain",mat.roughness_texture)
+			wet.set_shader_parameter("relief",mat.normal_texture)
+			wet.set_shader_parameter("tiling",Vector2(mat.uv1_scale.x,mat.uv1_scale.y))
+			wet.set_shader_parameter("tint",mat.albedo_color)
+			mats[id]=wet
+		else:mats[id]=mat
 	for id in data.meshes:
 		var g=data.meshes[id]
 		var a=[]
@@ -81,7 +90,7 @@ func model(id,parent):
 		var part=MultiMeshInstance3D.new()
 		part.multimesh=b[0]
 		part.material_override=b[1]
-		if b[1].transparency!=0:part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if b[1] is BaseMaterial3D and b[1].transparency!=0:part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(part)
 	return root
 

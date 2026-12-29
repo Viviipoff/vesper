@@ -32,15 +32,15 @@ func exercise():
 	assert(game.skills[0] and not game.variant[0] and game.variant[1] and game.tokens==1)
 	key(KEY_B)
 	assert(game.mode=="play")
-	game.cam.position=Vector3(-8.95,4.04,0)
+	game.cam.position=Vector3(-8.95,1.55 if game.wild else 4.04,0)
 	var total=game.money
 	game.lane_tick(.1)
 	assert(game.money==total+285)
 	print("Shop and pickup checks passed")
-	for hero in 7:
+	for hero in 14:
 		game.mode="select"
 		game.result=""
-		game.hero=hero%3
+		game.hero=hero%3 if hero<7 else hero-4
 		game.kit=game.HEROES[game.hero]
 		game.play()
 		game.pause()

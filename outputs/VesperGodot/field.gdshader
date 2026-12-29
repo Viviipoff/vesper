@@ -1,0 +1,44 @@
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 pigment:source_color;
+uniform vec4 flame:source_color=vec4(0.);
+uniform float metal;
+uniform float fabric;
+uniform float timber;
+uniform sampler2D patina:repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D relief:hint_normal,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D grain:repeat_enable,filter_linear_mipmap_anisotropic;
+varying vec3 obj;
+void vertex(){obj=VERTEX;}
+void fragment(){
+ vec2 uv=UV*1.35;
+ float broad=texture(patina,uv*.43).r;
+ float fleck=texture(patina,uv*2.8).r;
+ float weave=texture(grain,uv*2.7).r;
+ float dust=clamp(.65*broad+.35*fleck,0.,1.);
+ float ao=smoothstep(.03,.94,COLOR.r);
+ vec3 base=pigment.rgb;
+ vec3 n=FRONT_FACING?NORMAL:-NORMAL;
+ float edge=pow(1.-clamp(dot(n,VIEW),0.,1.),3.);
+ float ridges=sin(obj.x*330.+obj.y*172.+5.*sin(obj.z*10.+broad*2.));
+ base*=mix(.48+1.12*dust,.59+weave*.93,fabric);
+ base*=1.+timber*(.12*ridges+.23*sin(obj.y*610.+dust*7.));
+ float wear=smoothstep(.62,.85,fleck+.15*edge)*metal;
+  float grainline=sin(uv.y*490.+sin(uv.x*52.)*.8);
+ float threads=grainline*cos(uv.x*550.)*(1.-smoothstep(.001,.004,length(fwidth(uv))));
+ base*=1.+fabric*.18*threads;
+ float curve=clamp(length(fwidth(n))*1.65,0.,1.);
+ float polish=curve*(.21+.79*fleck)*metal;
+ vec3 worn=mix(base,vec3(.54,.51,.43),min(.75,wear*.52+polish*.69));
+ ALBEDO=worn*(.23+.82*ao);
+ NORMAL=n;
+ NORMAL_MAP=texture(relief,uv*1.7).rgb;
+ NORMAL_MAP_DEPTH=mix(.39,.17,metal);
+ ROUGHNESS=clamp(.77-.46*metal+.47*(dust-.52),.2,.89);
+ METALLIC=metal*.81;
+ SPECULAR=.49;
+ AO=.32+.68*ao;
+ vec3 bounce=mix(vec3(.021,.031,.047),vec3(.096,.078,.042),smoothstep(-.5,.9,n.y));
+ vec3 strip=vec3(.72,.79,.91)*pow(max(0.,dot(n,normalize(vec3(-.72,.66,.23)))),14.);
+ EMISSION=flame.rgb*.68+ao*(base*.32+bounce*.22+strip*metal*.36+edge*vec3(.037,.045,.052));
+}

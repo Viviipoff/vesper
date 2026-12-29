@@ -1,0 +1,14 @@
+VESPER    /    LES VOIX DE LA CRUE
+
+Extraire le dossier entier sous Windows x64, puis ouvrir Campagne.cmd.
+Choisir un personnage et valider avec Entrée. K sélectionne Kestrel. Maintenir le clic droit pour regarder à travers le viseur de sa carabine.
+Au choix du personnage, M relance la campagne au début, J ouvre Skyline et Tab change de mode classique.
+
+Après la crue, les arbres de la ville ont appris à parler avec la voix des disparus. Retrouve ta sœur dans les Serres, le Port Azur, les Halles, le Beffroi et le Berceau. Trois gardiens par quartier. La flèche dorée indique la direction de la prochaine créature. Saute au-dessus des ondes ou quitte les cercles rouges. Après le troisième combat, Entrée charge le quartier suivant et te laisse choisir ton héros.
+
+B ouvre la boutique. Boost III coûte 450 couronnes. Les objets, maîtrises, éliminations et bonus de rang suivent le groupe pendant cette campagne. À partir du deuxième quartier, P sur l’écran de sélection reprend le dernier quartier atteint. La sauvegarde enregistre le début du quartier, pas chaque combat.
+
+Espace pour sauter, puis à nouveau en l’air ou contre un mur. Maj pour accélérer dans la direction du regard en vol. C pour freiner en l’air. G pour le grappin à 36 m maximum. F pour l’ultime une fois chargé. F8 masque l’interface. Échap ouvre les réglages, F7 y change le niveau de détail et les reflets.
+
+Skyline.cmd ouvre une course de 19 anneaux avec 5 relais gardés.
+Play Vesper.cmd et Verdant Hollow.cmd ouvrent les modes classiques décrits dans Guide FR.txt.
