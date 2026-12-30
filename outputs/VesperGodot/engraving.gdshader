@@ -6,6 +6,7 @@ uniform sampler2D geometry : hint_normal_roughness_texture, repeat_disable, filt
 uniform float strength=.29;
 uniform bool forest;
 uniform bool shafts;
+uniform int realm=0;
 void vertex(){POSITION=vec4(VERTEX.xy,1.,1.);}
 void fragment(){
  vec2 texel=1./VIEWPORT_SIZE;
@@ -37,7 +38,13 @@ void fragment(){
  float luma=dot(plate,vec3(.2126,.7152,.0722));
  vec3 graded=mix(vec3(luma),plate,forest?1.17:1.04);
  if(forest && shafts){
-  vec3 sun=mat3(VIEW_MATRIX)*normalize(vec3(-.43,.57,-.8));
+  vec3 source=realm>=4?vec3(.31,.31,-1.):vec3(-.43,.57,-.8);
+  vec3 ray=vec3(1.,.79,.41)*.021;
+  if(realm==2)ray=vec3(.74,.87,1.)*.009;
+  if(realm==3)ray=vec3(1.,.48,.21)*.017;
+  if(realm==4)ray=vec3(.39,.66,1.)*.012;
+  if(realm==5)ray=vec3(1.,.29,.43)*.009;
+  vec3 sun=mat3(VIEW_MATRIX)*normalize(source);
   vec4 projected=PROJECTION_MATRIX*vec4(sun,0.);
   if(projected.w>.32){
    vec2 light=projected.xy/projected.w*.5+.5;
@@ -47,14 +54,18 @@ void fragment(){
    for(int i=0;i<24;i++){
     vec2 sample_uv=st+delta*(float(i)+jitter);
     float gap=1.-smoothstep(.00002,.00055,textureLod(depth_map,sample_uv,0.).x);
-    sum+=gap*(1.-float(i)*.032)*smoothstep(0.,.09,min(sample_uv.y,1.-sample_uv.y));
+    sum+=gap*smoothstep(0.,.09,min(sample_uv.x,1.-sample_uv.x))*(1.-float(i)*.032)*smoothstep(0.,.09,min(sample_uv.y,1.-sample_uv.y));
    }
-   graded+=vec3(1.,.79,.41)*sum*.032*smoothstep(.32,.65,projected.w)*(1.-smoothstep(.001,.007,d));
+   graded+=ray*sum*smoothstep(.32,.65,projected.w)*(1.-smoothstep(.001,.007,d));
   }
  }
  graded=max(graded-vec3(.009,.007,.006),vec3(0.));
  graded*=mix(vec3(.71,.81,.94),vec3(1.13,1.06,1.),smoothstep(.003,.32,luma));
- graded*=mix(vec3(.88,.97,1.13),vec3(1.09,1.025,.95),smoothstep(.018,.39,luma));
+ vec3 highlight=vec3(1.09,1.025,.95);
+ if(realm==2)highlight=vec3(.98,1.035,1.06);
+ if(realm==4)highlight=vec3(.92,1.035,1.12);
+ if(realm==5)highlight=vec3(1.12,.97,1.04);
+ graded*=mix(vec3(.88,.97,1.13),highlight,smoothstep(.018,.39,luma));
  ALBEDO=max(graded,vec3(0.))*(1.-.69*dot(p,p));
  ALPHA=1.;
 }

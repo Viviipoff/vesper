@@ -9,7 +9,9 @@ func exercise():
 		game.practice=true
 		game.test=true
 		if cycle==5:
-			assert(not game.campaign and game.wild)
+			assert(not game.campaign and game.wild and game.village)
+			assert(game.units.is_empty() and game.objective_bodies.is_empty() and game.haven.folk.size()==3)
+			assert(game.jet_max==3 and 2 in game.bag)
 			print("END PASS")
 			quit()
 			return

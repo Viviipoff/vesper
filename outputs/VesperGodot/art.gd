@@ -94,6 +94,14 @@ func model(id,parent):
 		root.add_child(part)
 	return root
 
+var hides={}
+func beast_hide(species):
+	if not hides.has(species):
+		var image=Image.load_from_file("res://surfaces/hide_%02d.png"%species)
+		image.generate_mipmaps()
+		hides[species]=ImageTexture.create_from_image(image)
+	return hides[species]
+
 func maps(key):
 	if not textures.has(key):
 		var data=[]

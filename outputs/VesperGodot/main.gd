@@ -64,6 +64,7 @@ var cooldown=[0.,0.,0.,0.]
 var charge=0.
 var shield=0.
 var boost=0.
+var action_parts
 var reload_time=0.
 var impulse=Vector3.ZERO
 var spring_arm=Vector3.ZERO
@@ -142,17 +143,20 @@ var last_gait=0.
 var glide=0.
 var glide_side=0.
 var detail_mode=false
+var village=false
+var haven=preload("res://haven.gd").new()
 func _ready():
+	village=get_tree().get_meta("village",false)
 	Input.use_accumulated_input=false
 	key_pattern.compile("\\bQ\\b")
 	if DisplayServer.get_name()!="headless" and DisplayServer.keyboard_get_keycode_from_physical(KEY_Q)==KEY_A:attack_label="A"
 	wild=get_tree().get_meta("grove",OS.get_cmdline_user_args().has("grove"))
 	expedition=get_tree().get_meta("expedition",OS.get_cmdline_user_args().has("skyline"))
-	campaign=get_tree().get_meta("story",OS.get_cmdline_user_args().has("story"))
+	campaign=get_tree().get_meta("story",not (wild or expedition or village or OS.get_cmdline_user_args().has("crossroads")))
 	story.chapter=get_tree().get_meta("district",0)
 	if campaign or expedition:wild=true
 	ward_x=66. if wild else 27.
-	get_window().title="Vesper | "+(story.PLACES[story.chapter] if campaign else "Skyline" if expedition else "Verdant Hollow" if wild else "After Rain")
+	get_window().title=("Vesper • Atelier | " if OS.get_cmdline_user_args().has("atelier") else "Vesper | ")+(story.PLACES[story.chapter] if campaign else "Skyline" if expedition else "Verdant Hollow" if wild else "After Rain")
 	font.font_names=PackedStringArray(['Segoe UI','Arial'])
 	font.font_weight=650
 	font.oversampling=1.5
@@ -261,6 +265,11 @@ func _ready():
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.draw.connect(draw_hud)
 	reset()
+	if village:
+		haven.build(self)
+		play()
+		cam.position.y=2.4
+		warp_camera()
 
 var bolts=[]
 func launch_bolt(origin,goal,amount,fast):
@@ -268,7 +277,12 @@ func launch_bolt(origin,goal,amount,fast):
 	var node=detail(self,origin,Vector3(.048,.048,.42),Color("ff3936"),0,2,true)
 	node.look_at(goal,Vector3.RIGHT if abs(dir.y)>.99 else Vector3.UP)
 	detail(node,Vector3(0,0,-.19),Vector3(.67,.67,.68),Color("fff0a6"),0,2,true)
-	bolts.append([node,dir*(27. if fast else 19.),amount,1.55])
+	if campaign:
+		var tint=Color("ff4762") if fast else Color("ffac42")
+		node.material_override.albedo_color=tint*2.
+		var tail=detail(node,Vector3.BACK*1.1,Vector3(.34,.34,2.1),tint,0,2,true)
+		tail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bolts.append([node,dir*(27. if fast else 19.),amount,4. if campaign else 1.55])
 
 func advance_bolts(dt):
 	for i in range(bolts.size()-1,-1,-1):
@@ -293,7 +307,7 @@ func advance_bolts(dt):
 			bolts.remove_at(i)
 		else:
 			b[0].position=end
-			b[0].scale=Vector3(.048,.048,.42)*smoothstep(.2,1.77,cam.position.distance_to(end))
+			b[0].scale=(Vector3(.17,.17,.56) if campaign else Vector3(.048,.048,.42))*smoothstep(.2,1.77,cam.position.distance_to(end))
 
 func reset():
 	jet_max=2
@@ -368,15 +382,16 @@ func reset():
 	maximum=kit[2]
 	hp=maximum
 	ammo=capacity()
+	if village:story.restore_pack(self)
 	if campaign:story.reset()
 	if expedition:ridge.reset()
-	for side in ([] if expedition or campaign else [-1,1]):
+	for side in ([] if expedition or campaign or village else [-1,1]):
 		spawn(side,2,0,23*side)
 		spawn(side,3,0,38*side)
-	if not expedition and not campaign:
+	if not expedition and not campaign and not village:
 		send_wave()
 		spawn(-1,1,1,-14)
-	for i in (0 if expedition or campaign else 2):
+	for i in (0 if expedition or campaign or village else 2):
 		control[i]=0.
 		holds[i]=0.
 		guards[i]=spawn(-1,1,ward_x*signs[i],-4,signs[i])
@@ -387,6 +402,8 @@ func reset():
 	clip=gun.find_child("Cartridge*",true,false)
 	wrist=bracer.position
 	socket=clip.position
+	action_parts=preload("res://action_parts.gd").new()
+	action_parts.build(self)
 	gun.scale=Vector3.ONE*.26
 	gun.hide()
 	for part in gun.find_children("*","GeometryInstance3D",true,false):
@@ -496,10 +513,22 @@ func pause():
 func _notification(what):
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode=="play" and not test:pause()
 
+var trophies=preload("res://trophies.gd").new()
+var journal=preload("res://bestiary.gd").new()
+const SHOP_BUTTON=Rect2(52,628,400,40)
+
 func _input(e):
+	if journal.handle(self,e):return
+	if mode=="select":
+		var click_shop=e is InputEventMouseButton and e.pressed and e.button_index==1 and SHOP_BUTTON.has_point(e.position)
+		if click_shop or (e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_B):
+			story.resume(self,true)
+			return
+	if village and haven.handle(self,e):return
 	if campaign and story.cinema>0:
 		if e is InputEventKey and e.pressed and e.keycode in [KEY_SPACE,KEY_ESCAPE]:story.end_scene()
 		return
+	if campaign and story.chart.handle(story,e):return
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 		if not e.pressed:
 			trigger=false
@@ -535,11 +564,15 @@ func _input(e):
 		if e.pressed:pending_shot=.15
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
+		if mode=="play" and campaign and story.triumph.fragments.is_empty() and story.duel.choose(self,e.physical_keycode):return
 		if mode=="select" and e.keycode==KEY_P:
 			story.resume(self)
 			return
 		if mode=="select" and e.keycode==KEY_M:
 			story.travel(self,0)
+			return
+		if mode=="play" and campaign and story.cleared and e.keycode==KEY_H:
+			story.travel(self,story.chapter+1,true)
 			return
 		if mode=="play" and campaign and story.cleared and e.keycode==KEY_ENTER:
 			story.travel(self,story.chapter+1)
@@ -594,6 +627,8 @@ func _input(e):
 			KEY_SHIFT:dash_queue=.16
 			KEY_R:time_reload()
 			KEY_X:parry()
+			KEY_T:
+				if campaign:story.ascent.toggle(story)
 			KEY_G:hook_pending=true
 			KEY_Q:power(1)
 			KEY_E:power(2)
@@ -602,9 +637,6 @@ func _input(e):
 		if mode=="select":
 			if Rect2(491,614,752,32).has_point(e.position):
 				switch_sky()
-				return
-			if Rect2(52,628,400,40).has_point(e.position):
-				change_map()
 				return
 			for j in 3:
 				if Rect2(52+136*j,523,126,29).has_point(e.position):level_setting=j
@@ -728,6 +760,7 @@ func damage(a,d,own=false,crit=false):
 	if a.hp<=0 or mode!="play":return
 	if a.node==cam:
 		if dead>0:return
+		if campaign and trophies.equipped(self)%3==1:d*=.92
 		hurt=.27
 		if shield>0 and hero==0:priority=minf(42.,priority+d*.81)
 		hp=max(0,hp-d*[.66,1.,1.38][level_setting]*(.19 if shield>0 else 1.))
@@ -758,6 +791,12 @@ func damage(a,d,own=false,crit=false):
 	if own:
 		d*=(1+.085*(rank-1))*(1.+hunt_bonus()*.01)
 		if crit and 3 in bag:d*=2.45/1.65
+		if campaign and a.has("beast"):
+			var charm=trophies.equipped(self)
+			if charm>=0:
+				if int(charm/3.)==story.chapter:d*=1.06
+				if crit and charm%3==0:d*=1.12
+			d=story.duel.impact(story,a,d,crit)
 		hit=.13
 		if spell_mode=="nova":stored+=d
 		if spell_mode=="" and arts.ultimate<=0:charge=min(100.,charge+d*(.098 if 11 in bag else .065))
@@ -766,6 +805,7 @@ func damage(a,d,own=false,crit=false):
 	if own:total_damage+=roundi(min(a.hp,d))
 	a.hp=max(0,a.hp-d)
 	if a.hp>0:return
+	if campaign and a.has("regalia"):story.triumph.collapse(story,a)
 	a.node.hide()
 	if a.kind>=2:
 		for pair in objective_bodies:
@@ -776,6 +816,7 @@ func damage(a,d,own=false,crit=false):
 			beam(pos(a)+dir*.25,pos(a)+dir*.88,GOLD,.065)
 	if a.side<0:
 		if own and a.kind<2:
+			if campaign:hp=minf(maximum,hp+12.*story.duel.relics[1])
 			kills+=1
 			streak=streak+1 if streak_time>0 else 1
 			streak_time=4.
@@ -856,8 +897,8 @@ func destination(radius):
 	var d=-cam.basis.z
 	var r=clampf((cam.position.y-.1)/maxf(.04,-d.y),2.,radius)
 	var p=cam.position+d*r
-	p.x=clampf(p.x,-97.,97.) if wild else clamp(p.x,-34.,34.)
-	p.z=clampf(p.z,-91.,91.) if wild else clamp(p.z,-42.,42.)
+	p.x=clampf(p.x,-319.,319.) if campaign else clampf(p.x,-97.,97.) if wild else clamp(p.x,-34.,34.)
+	p.z=clampf(p.z,-319.,319.) if campaign else clampf(p.z,-91.,91.) if wild else clamp(p.z,-42.,42.)
 	p.y=surface(p)+.15
 	return p
 
@@ -1155,12 +1196,26 @@ func charged_hit(victim,point,dir):
 
 func monster_hit(a,start,end):
 	var nearest=null
+	a.gem_hit=false
+	a.plate_hit=-1
 	for part in a.parts:
+		if part.mesh is TorusMesh or not part.is_visible_in_tree():continue
 		var inv=part.global_transform.affine_inverse()
 		var hit_at=part.get_aabb().intersects_segment(inv*start,inv*end)
 		if hit_at!=null:
+			if not part.skin:
+				if not part.mesh.has_meta("hit_surface"):
+					var surface=TriangleMesh.new()
+					surface.create_from_faces(part.mesh.get_faces())
+					part.mesh.set_meta("hit_surface",surface)
+				var exact=part.mesh.get_meta("hit_surface").intersect_segment(inv*start,inv*end)
+				if exact.is_empty():continue
+				hit_at=exact.position
 			var world_hit=part.global_transform*hit_at
-			if nearest==null or start.distance_squared_to(world_hit)<start.distance_squared_to(nearest):nearest=world_hit
+			if nearest==null or start.distance_squared_to(world_hit)<start.distance_squared_to(nearest):
+				nearest=world_hit
+				a.gem_hit=part==a.get("gem")
+				a.plate_hit=part.get_meta("breakable",-1)
 	return nearest
 
 func fire():
@@ -1172,7 +1227,9 @@ func fire():
 	var weight=[1.1,.42,2.1,.67,.76,1.3,2.45,1.73,1.55,.96,.58][hero]
 	impulse+=Vector3(weight*2.7,(-1 if fired%2 else 1)*weight*.69,weight*1.65)
 	muzzle.light_energy=.085
-	sfx([170,270,95,217,154,368,81,124,111,190,244][hero],[.16,.09,.31,.14,.12,.19,.37,.25,.28,.13,.11][hero])
+	if campaign:
+		story.triumph.impact.play(self,[0,1,2,0,1,1,2,0,0,1,2][hero],1.+.022*sin(fired*2.7))
+	else:sfx([170,270,95,217,154,368,81,124,111,190,244][hero],[.16,.09,.31,.14,.12,.19,.37,.25,.28,.13,.11][hero])
 	if boost<=0:
 		ammo-=1
 		if ammo<=0:reload()
@@ -1206,7 +1263,7 @@ func fire():
 		if contact==null:continue
 		length=o.distance_to(contact)
 		victim=a
-		critical=a.kind<2 and contact.y-a.node.position.y>h*.775
+		critical=a.get("gem_hit",false) or (a.kind<2 and contact.y-a.node.position.y>h*.775)
 	var muzzle_pos=gun.to_global(Vector3(0,0,[-.69,-.585,-.94,-.695,-.73,-.84,-.77,-.88,-.59,-.84,-.79][hero]))
 	if zoom<.8 or hero not in [2,7]:
 		beam(muzzle_pos,o+dir*length,COLORS[hero],.0045)
@@ -1216,6 +1273,8 @@ func fire():
 		beam(o+dir*.6-Vector3.UP*.1,o+dir*length,GOLD,.003)
 	if powered:shock(muzzle_pos,o+dir*length,COLORS[hero])
 	if victim:
+		if victim.get("gem_hit",false):
+			if not practice:arts.burst(o+dir*length,BLUE,14,4.)
 		var old=victim.hp
 		arts.on_hit(victim)
 		if victim.brand>0 and critical and hero==2:
@@ -1223,6 +1282,8 @@ func fire():
 			cooldown[1]=maxf(0.,cooldown[1]-1.)
 		damage(victim,(1.35 if (not hero or (hero==10 and zoom>.7)) and victim.brand>0 else 1.)*kit[4]*(1.7 if powered else 1.)*(1.23 if 0 in bag else 1.)*(1.65 if critical else 1.)*(1.4 if boost>0 else 1.),true,critical)
 		if old>victim.hp:
+			if victim.has("regalia"):trophies.hit(self,victim,old-victim.hp,o+dir*length)
+			if campaign:story.triumph.hit(self,critical)
 			if powered:charged_hit(victim,o+dir*length,dir)
 			if hero==10 and zoom>.7 and arts.ultimate>0:
 				for other in units.duplicate():
@@ -1287,7 +1348,7 @@ func update_player(dt):
 	impulse=(impulse-v*stiffness*dt)*exp(-stiffness*dt)
 	var kick=recoil*[.96,.55,1.42,.84,.83,.44,1.66,1.21,1.29,.89,.56][hero]
 	muzzle.light_energy=(.38 if primed>0 else .15)*recoil*recoil
-	gun.visible=not (hero in [2,7] and zoom>.8)
+	gun.visible=not (hero in [2,7] and zoom>.8) and (not campaign or story.triumph.fragments.is_empty())
 	cam.fov=lerpf(cam.fov,wide-(wide-30. if hero in [2,7] else 22.)*zoom+(.37*rush_fx+dash*13.+clampf((locomotion.length()-8.)*.31,0.,4.))*(1.-zoom)*float(camera_roll),1-exp(-19*dt))
 	var cycle=clampf(1.-reload_time/1.28,0.,1.)
 	var tilt=sin(cycle*PI)
@@ -1297,13 +1358,14 @@ func update_player(dt):
 	var pull=smoothstep(.29,.52,cycle)-smoothstep(.6,.79,cycle)
 	clip.position=socket+Vector3(-.052,-.235,.055)*pull
 	clip.rotation.z=-.34*pull
+	action_parts.tick(self,dt,kick,pull,tilt)
 	bracer.position=wrist.lerp(clip.position+Vector3(-.022,-.025,0),grasp)+Vector3(-.036,0,0)*sin(PI*grasp)
 	bracer.rotation.z=-.29*grasp
 	bracer.rotation.y=-.12*grasp
 	var strike=sin(clamp((1.1-melee)*4.,0.,1.)*PI)
 	gun.position=.28*Vector3(.241-.153*zoom+.01*sin(walk)*bob+sway.x+arm_offset.x,-.226+.098*zoom+.007*cos(walk*2)*bob+sway.y+arm_offset.y-.26*landing+.003*sin(elapsed*3)-.026*tilt,-.49+.047*kick-.173*strike-.075*sin(vault_time/.34*PI))
 	gun.position+=Vector3(spring_arm.y*.18,-.004*clampf(vy*.12,-1.,1.),spring_arm.z*.28)*(1.-zoom*.87)
-	gun.rotation=spring_arm*(1.-zoom*.77)+Vector3(.071*kick,.092+.012*kick,-.55*tilt-.033*kick+arm_offset.x*2.7+.27*strike+.42*sin(vault_time/.34*PI)+low*.18)
+	gun.rotation=Vector3(-.18,.39,-.61)*strike+spring_arm*(1.-zoom*.77)+Vector3(.071*kick,.092+.012*kick,-.55*tilt-.033*kick+arm_offset.x*2.7+.27*strike+.42*sin(vault_time/.34*PI)+low*.18)
 	if hero==10:
 		var lock=smoothstep(.04,.98,zoom)
 		gun.rotation=gun.rotation.lerp(Vector3(.008*kick,0,0),lock)
@@ -1406,6 +1468,12 @@ func brains(dt):
 			if mode!="play":return
 
 func _process(dt):
+	if mode=="journal":
+		journal.tick(self,dt)
+		return
+	if village:
+		haven.tick(self,dt)
+		return
 	ticks+=1
 	dt=min(dt,.06)
 	if mode=="play":
@@ -1414,6 +1482,7 @@ func _process(dt):
 			hud.queue_redraw()
 			return
 		elapsed+=dt
+		if campaign:story.sail.animate(self,dt)
 		if tether>0. and dead<=0:beam(gun.global_position,hook_goal,GOLD,.025)
 		counter=maxf(0.,counter-dt)
 		counter_cd=maxf(0.,counter_cd-dt)
@@ -1423,7 +1492,7 @@ func _process(dt):
 		banner-=dt
 		kill_flash=maxf(0.,kill_flash-dt)
 		if not expedition and not campaign and elapsed>=wave*10:send_wave()
-		for i in 4:cooldown[i]=max(0.,cooldown[i]-dt)
+		for i in 4:cooldown[i]=max(0.,cooldown[i]-dt*(1.+.18*story.duel.relics[2] if campaign and i==0 else 1.))
 		shield=max(0.,shield-dt)
 		boost=max(0.,boost-dt)
 		hurt-=dt
@@ -1496,6 +1565,21 @@ func ability_icon(c,id,col):
 		hud.draw_polyline(points,col,2.6,true)
 
 func draw_hud():
+	if mode=="village_map":
+		haven.plan.draw(self)
+		return
+	if mode=="journal":
+		journal.draw(self)
+		return
+	if village and mode=="play":
+		haven.draw(self)
+		return
+	if campaign and mode=="chart":
+		story.chart.draw(story)
+		return
+	if campaign and mode=="play" and not story.triumph.fragments.is_empty():
+		if not clean_view:story.triumph.ui(self)
+		return
 	if campaign and story.cinema>0:
 		story.title_card()
 		return
@@ -1608,10 +1692,11 @@ func draw_hud():
 			label(("SPIRE   " if a.kind==2 else "HEART   ")+str(ceili(a.hp)),x,46,16,col,152)
 			rect(x,55,152*a.hp/a.max,3,col)
 	label("%d:%02d"%[int(elapsed/60),int(elapsed)%60],591,50,21,CREAM,98)
-	if notice>0:
+	if notice>0 and not (campaign and story.seen and story.boss.action in ["coil","rush","dive"]):
 		var wide=font.get_string_size(tip,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+32
-		rect(640-wide/2,104,wide,29,INK)
-		label(tip,340,125,16,GOLD,600)
+		var tip_y=202 if campaign else 104
+		rect(640-wide/2,tip_y,wide,29,INK)
+		label(tip,340,tip_y+21,16,GOLD,600)
 	if reload_time>0:
 		plate(538,396,204,44,INK)
 		label("RELOADING" if reload_attempt else "R   /   TIME RELOAD",538,415,13,CREAM,204)
@@ -1621,11 +1706,11 @@ func draw_hud():
 	if counter>0:
 		hud.draw_arc(Vector2(640,360),53,-PI*.5,TAU*counter/.38-PI*.5,48,BLUE,4,true)
 	plate(1054,574,197,33,INK)
-	label("G   "+("Grapple" if hook_cd<=0 else "%.1f s"%hook_cd),1054,596,13,GOLD if hook_cd<=0 else CREAM,98)
+	label("G   "+("Grappin" if hook_cd<=0 else "%.1f s"%hook_cd),1054,596,13,GOLD if hook_cd<=0 else CREAM,98)
 	rect(1152,582,1,16,Color("827562"))
 	label("X   "+("Riposte" if counter_cd<=0 else "%.1f s"%counter_cd),1153,596,13,BLUE if counter_cd<=0 else CREAM,98)
 	if primed>0:label(["BLAST","ARC","PIERCE"][hero%3]+"   x%d"%primed,1050,553,16,GOLD,202)
-	if streak_time>0 and streak>1:
+	if streak_time>0 and streak>1 and (not campaign or story.seen):
 		label("CHAIN   x%d"%streak,1051,156,18,GOLD,201)
 		rect(1091,164,120*streak_time/4.,3,GOLD)
 	if shield>0 or boost>0:label("WARD  %.1f"%shield if shield>0 else "OVERDRIVE  %.1f"%boost,490,597,16,BLUE,300)
@@ -1633,9 +1718,9 @@ func draw_hud():
 	portrait(hero,Rect2(32,620,60,60),true)
 	plate(26,20,181,42,INK)
 	label("◆  %d"%money,40,47,19,GOLD)
-	label("B   SHOP",131,46,15,BLUE)
-	if tokens>0:label("%d SKILL PTS"%tokens,31,96,14,GOLD)
-	if banner>0:label("+%d CROWNS"%banked,30,123,15,GOLD)
+	label("B   ACHAT" if campaign else "B   SHOP",125,46,14,BLUE)
+	if tokens>0:label("%d PTS"%tokens,31,187 if campaign else 96,14,GOLD)
+	if banner>0:label("+%d CROWNS"%banked,30,207 if campaign else 123,15,GOLD)
 	for i in bag.size():icon(bag[i],30+43*i,562,38)
 	label(kit[0]+"   /   "+str(rank),106,646,17,CREAM)
 	label(ceili(hp),246,647,26,BLUE,90)
@@ -1826,6 +1911,7 @@ func cell(i):
 func slot(i):return Rect2(69+i*65,565,56,56)
 
 func close_market():
+	if village:haven.save(self)
 	stop_shooting()
 	mode="play"
 	click_lock=Input.is_mouse_button_pressed(1)
@@ -1945,6 +2031,7 @@ func shop_draw():
 	label("B   /   BACK",1045,627,16,INK,154)
 
 func switch_sky():
+	get_tree().set_meta("village",false)
 	get_tree().set_meta("story",false)
 	get_tree().set_meta("expedition",not expedition)
 	get_tree().set_meta("grove",true)
@@ -1952,6 +2039,7 @@ func switch_sky():
 	get_tree().reload_current_scene()
 
 func change_map():
+	get_tree().set_meta("village",false)
 	get_tree().set_meta("story",false)
 	get_tree().set_meta("expedition",false)
 	get_tree().set_meta("grove",not wild)
@@ -1993,13 +2081,16 @@ func roster_draw():
 	var key=kit[0]+str(level_setting)+("_sky" if expedition else "_grove" if wild else "")
 	label("PERSONAL BEST    /    "+(str(progress.get_value(key,"best",0))+" s" if progress.has_section(key) else "—")+"      •      %d WINS"%progress.get_value(key,"wins",0),52,692,12,GOLD)
 	rect(52,559,400,62,accent.lightened(.16) if Rect2(52,559,400,62).has_point(mouse) else accent)
-	label("CHAPITRE   %02d   /   05"%(story.chapter+1) if campaign else "ENTER SKYLINE" if expedition else "ENTER VERDANT HOLLOW" if wild else "ENTER CROSSROADS",73,598,18,INK)
+	label("CAMPAGNE   /   CHAPITRE %02d"%(story.chapter+1) if campaign else "ENTER SKYLINE" if expedition else "ENTER VERDANT HOLLOW" if wild else "ENTER CROSSROADS",73,598,18,INK)
 	label("→",395,598,26,INK)
-	plate(52,628,400,40,INK)
-	label("TAB    /    "+("SWITCH TO CROSSROADS" if wild else "SWITCH TO VERDANT HOLLOW"),52,654,14,GOLD,400)
+	rect(52,628,400,40,GOLD.lightened(.22) if SHOP_BUTTON.has_point(mouse) else GOLD)
+	label("B   /   SHOP   ·   LE REFUGE",52,654,16,INK,400)
 	plate(491,614,752,32,INK)
 	label("M   /   CAMPAGNE       •       P   /   REPRENDRE       •       J   /   SKYLINE" if progress.has_section_key("story","checkpoint") else "M    /    CAMPAGNE      •      5 QUARTIERS     /     15 BOSS                  J    /    SKYLINE",491,635,14,GOLD,752)
-	label("1 – 0  /  K    Select     /     Enter    Deploy     /     B    Shop     /     Esc    Controls",519,675,15,Color("b1adbc"))
+	label("1 – 0 / K   Héros      Entrée   Jouer      Tab   Cartes",497,680,15,Color("b1adbc"))
+	plate(1011,652,232,42,Color("31404a") if journal.BUTTON.has_point(mouse) else INK)
+	label("N    /    BESTIAIRE",1011,679,16,GOLD,232)
+
 
 
 
@@ -2028,7 +2119,7 @@ func surface(p):
 	return 2.49*clampf((19.5-abs(p.z))/6.,0.,1.) if abs(p.x)>7.32 and abs(p.x)<10.55 else 0.
 
 func setup_lane():
-	if expedition or campaign:return
+	if expedition or campaign or village:return
 	if not wild:tailor.district(self)
 	for sign_x in [-1,1]:
 		var orb=from_blender("Tithe" if sign_x<0 else "Chalice",self)
@@ -2246,10 +2337,28 @@ func lane_ui():
 func punch():
 	if melee>0:return
 	melee=1.1
+	if campaign and not motor.is_on_floor() and motor.position.y>2.:
+		story.duel.plunge(self)
+		return
 	sfx(134,.17)
 	recoil=1.9
 	for a in units:
-		if a.side<0 and a.kind<2 and a.hp>0 and pos(a).distance_to(cam.position)<3.65 and cam.position.direction_to(pos(a)).dot(-cam.basis.z)>.4:
+		if campaign and a.has("beast") and a.hp>0:
+			var surface=monster_hit(a,cam.position,cam.position-cam.global_basis.z*3.3) if a.has("parts") else null
+			var contact=surface if surface!=null else a.node.position+Vector3.UP*clampf(cam.position.y-a.node.position.y,.3,a.y*1.6)
+			var delta=contact-cam.position
+			if delta.length()>3.3+minf(a.y*.65,3.) or (delta.length()>1. and delta.normalized().dot(-cam.basis.z)<.33):continue
+			if not clear_path(cam.position,contact):continue
+			var point=surface if surface!=null else cam.position+delta*.62
+			var previous_hp=a.hp
+			damage(a,185 if a.kind else 145,true)
+			if surface!=null:trophies.hit(self,a,(previous_hp-a.hp)*1.5,point)
+			if not a.kind:a.stun=.82
+			pulse(point,1.15,GOLD,.17)
+			impulse+=Vector3(-.84,.53,.74)
+			if not a.get("impaired",false) or story.duel.exposed<=0:story.duel.verdict(self,"FRAPPE",GOLD)
+			sfx(82,.16)
+		elif a.side<0 and a.kind<2 and a.hp>0 and pos(a).distance_to(cam.position)<3.65 and cam.position.direction_to(pos(a)).dot(-cam.basis.z)>.4:
 			surge(a)
 			damage(a,110,true)
 			pulse(pos(a),1.55,GOLD,.14)
@@ -2326,7 +2435,8 @@ func field_material(m):
 	b.resource_name=m.resource_name
 	b.shader=preload("res://field.gdshader")
 	var soft=m.metallic<.14
-	var fabric=art.maps("brown_leather")
+	var walnut="Walnut" in m.resource_name
+	var fabric=art.maps("wood_table_001" if walnut else ("fabric_pattern_07" if "Cloth" in m.resource_name or "Satin" in m.resource_name else "brown_leather"))
 	var steel=art.maps("metal_plate_02")
 	b.set_shader_parameter("pigment",m.albedo_color)
 	b.set_shader_parameter("metal",m.metallic)
@@ -2334,7 +2444,7 @@ func field_material(m):
 	b.set_shader_parameter("timber",float("Walnut" in m.resource_name))
 	b.set_shader_parameter("patina",steel[2])
 	b.set_shader_parameter("grain",fabric[2])
-	b.set_shader_parameter("relief",fabric[1] if soft else steel[1])
+	b.set_shader_parameter("relief",fabric[1] if soft or walnut else steel[1])
 	if m.emission_enabled:b.set_shader_parameter("flame",m.emission*m.emission_energy_multiplier)
 	return b
 
@@ -2426,12 +2536,17 @@ func build_collision():
 	add_child(motor)
 	if expedition:return
 	if wild:
-		solid(Vector3(0,-.5,0),Vector3(200,1,188))
+		if village:haven.town.river.banks(self)
+		else:solid(Vector3(0,-.5,0),Vector3(644,1,644) if campaign else Vector3(200,1,188))
 		for p in cover:solid(p,Vector3(2.78,2.1,3.8))
 		for k in [-1,1]:
+			if campaign:
+				solid(Vector3(320*k,25,0),Vector3(1,60,644))
+				solid(Vector3(0,25,320*k),Vector3(644,60,1))
+				continue
 			solid(Vector3(98*k,6,0),Vector3(1,18,190))
 			solid(Vector3(0,6,92*k),Vector3(200,18,1))
-			if campaign:continue
+			if village:continue
 			var circle=hoop(Vector3(ward_x*k,.08,0),dyes[0 if k<0 else 1])
 			circle.scale=Vector3.ONE*4.4
 			rings.append(circle)
@@ -2497,6 +2612,9 @@ var want_vault=0.
 var mantle_speed=0.
 
 func reset_motion():
+	if campaign:
+		story.duel.falling=false
+		story.sail.reset()
 	jets=jet_max
 	fuel_clock=0.
 	wall_memory=0.
@@ -2552,16 +2670,25 @@ func try_mantle(wish):
 		return true
 	return false
 
+const HOOK_RANGE=200.
 func grapple():
+	if tether>0.:
+		tether=0.
+		return
 	if hook_cd>0:return
-	var ray=PhysicsRayQueryParameters3D.create(cam.position,cam.position-cam.global_basis.z*36.,1,[motor.get_rid()])
+	var ray=PhysicsRayQueryParameters3D.create(cam.position,cam.position-cam.global_basis.z*HOOK_RANGE,1,[motor.get_rid()])
 	var result=get_world_3d().direct_space_state.intersect_ray(ray)
+	if campaign:
+		var anchor=story.duel.grapple_target(story)
+		if anchor!=Vector3.ZERO and (result.is_empty() or cam.position.distance_to(anchor)<cam.position.distance_to(result.position)):
+			result={"position":anchor}
 	if result.is_empty() or cam.position.distance_to(result.position)<3.:
-		message("G    /    AIM AT A SURFACE WITHIN 36 M")
+		message("G    /    VISE UNE SURFACE À MOINS DE 200 M")
 		return
 	hook_goal=result.position
-	tether=minf(1.12,cam.position.distance_to(hook_goal)/28.)
-	hook_cd=4.
+	tether=.68+cam.position.distance_to(hook_goal)/52.
+	hook_cd=1.65
+	message("GRAPPIN   /   %d m    ·    G pour lâcher"%roundi(cam.position.distance_to(hook_goal)))
 	air_dash=true
 	slide=0.
 	sfx(240,.23)
@@ -2643,6 +2770,9 @@ func _physics_process(dt):
 			jumps=1
 		return
 	var speed=(1.34 if wild and abs(cam.position.x)>9. else 1.)*(9.4 if hero==1 else 8.25)*(1.2 if 6 in bag else 1.)*(1.-zoom*.32)
+	if campaign and not story.seen and not story.cleared:
+		speed*=1.+smoothstep(27.,65.,cam.position.distance_to(story.boss.home))*(1.1+story.atlas.found.size()*.12)
+	if campaign and story.atlas.boost>0 and not story.seen:speed*=1.34
 	var sliding=slide>0
 	if (queued_slide or crouched) and grounded and slide_wait<=0 and dash<=0 and locomotion.length()>3.25:
 		slide=.68
@@ -2712,6 +2842,8 @@ func _physics_process(dt):
 			vy=maxf(vy,-1.05)
 			locomotion=locomotion.lerp(tangent.normalized()*11.-normal*1.7,1.-exp(-dt*15.))
 	glide_side=lerpf(glide_side,skate,1.-exp(-dt*9.))
+	if campaign:
+		story.sail.fly(self,dt,wish,Input.is_physical_key_pressed(KEY_SPACE),grounded,crouched or dash>0 or tether>0 or story.duel.falling or skate!=0.)
 	var move=locomotion
 	if dash>0:
 		var ratio=dash/.18
@@ -2726,10 +2858,13 @@ func _physics_process(dt):
 			tether=0.
 		else:
 			tether=maxf(0.,tether-dt)
-			var tow=pull.normalized()*29.
+			var tow=pull.normalized()*clampf(pull.length()*3.8,18.,62.)
 			move=Vector3(tow.x,0,tow.z)
 			locomotion=move*.48
-			vy=tow.y+3.
+			vy=tow.y+minf(2.,pull.length()*.14)
+	if campaign and story.duel.falling:vy=-32.
+
+	if village:move=haven.town.river.swim(move,dt,Input.is_physical_key_pressed(KEY_SPACE))
 	motor.velocity=move+Vector3.UP*vy
 	motor.move_and_slide()
 	current_foot=motor.position
@@ -2738,6 +2873,7 @@ func _physics_process(dt):
 		if locomotion.dot(normal)<0:locomotion=locomotion.slide(normal)
 	if motor.is_on_ceiling():vy=minf(vy,0.)
 	if motor.is_on_floor():
+		if campaign and story.duel.falling:story.duel.land(self)
 		if vy< -4.5:
 			landing=minf(.113,absf(vy)*.007)
 			sfx(78,.09)
@@ -3182,7 +3318,7 @@ func tune():
 	get_viewport().screen_space_aa=Viewport.SCREEN_SPACE_AA_DISABLED
 	for light in get_children():
 		if light is DirectionalLight3D and light.shadow_enabled:
-			light.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			light.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if detail_mode and wild else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			light.directional_shadow_max_distance=(96 if wild else 36) if detail_mode else 23
 
 var blocks=[]
@@ -3560,6 +3696,7 @@ func etch():
 	ink.shader=preload("res://engraving.gdshader")
 	finish_pass=ink
 	ink.set_shader_parameter("forest",wild)
+	ink.set_shader_parameter("realm",story.chapter+1 if campaign else 0)
 	ink.set_shader_parameter("shafts",detail_mode and not expedition)
 	ink.render_priority=-127
 	overlay.material_override=ink

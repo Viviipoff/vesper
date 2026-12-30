@@ -32,8 +32,12 @@ void fragment(){
  vec3 worn=mix(base,vec3(.54,.51,.43),min(.75,wear*.52+polish*.69));
  ALBEDO=worn*(.23+.82*ao);
  NORMAL=n;
+ vec2 brushed=texture(relief,uv*vec2(1.7,6.8)).rg-.5;
+ float focus=1.-smoothstep(.001,.012,length(fwidth(uv)));
  NORMAL_MAP=texture(relief,uv*1.7).rgb;
- NORMAL_MAP_DEPTH=mix(.39,.17,metal);
+ NORMAL_MAP.xy+=brushed*metal*.47*focus;
+ NORMAL_MAP.xy=clamp(NORMAL_MAP.xy,vec2(.01),vec2(.99));
+ NORMAL_MAP_DEPTH=mix(.48,.28,metal);
  ROUGHNESS=clamp(.77-.46*metal+.47*(dust-.52),.2,.89);
  METALLIC=metal*.81;
  SPECULAR=.49;

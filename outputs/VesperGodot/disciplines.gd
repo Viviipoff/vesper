@@ -489,7 +489,7 @@ func move_missiles(dt):
 			if hit!=null and g.clear_path(a,hit):
 				b=hit
 				victim=enemy
-				critical=enemy.kind<2 and hit.y-p.y>h*.775
+				critical=enemy.get("gem_hit",false) or (enemy.kind<2 and hit.y-p.y>h*.775)
 		shot.node.position=b
 		if victim or blocked or b.y<.03 or shot.life<=0:
 			if victim:
@@ -497,6 +497,7 @@ func move_missiles(dt):
 				g.shots+=1
 				var old=victim.hp
 				g.damage(victim,shot.damage*(1.65 if critical else 1.),true,critical)
+				if victim.has("regalia"):g.trophies.hit(g,victim,old-victim.hp,b)
 				if 5 in g.bag and g.dead<=0:g.hp=minf(g.maximum,g.hp+(old-victim.hp)*.11)
 				if shot.hot:g.charged_hit(victim,b,shot.v.normalized())
 				if 10 in g.bag and g.shots%5==0:

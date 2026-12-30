@@ -4,6 +4,18 @@
 
 Ouvrez **Campagne.cmd** à la racine du projet. Au premier lancement, le script installe Godot si nécessaire. La campagne commence dans **Les Serres** et traverse cinq quartiers avec quinze boss.
 
+## Le Refuge et le carnet de chasse
+
+![Les quais du Refuge](refuge-quais.jpg)
+
+À l’écran titre, choisissez **Shop · Le Refuge** pour visiter le village. La touche **M** affiche le [plan des quais](refuge-plan.jpg). Cliquez sur une adresse pour la suivre, utilisez **E** pour parler aux passants et **F** pour interagir. Dans le canal, maintenez **Espace** en avançant vers une berge pour sortir de l’eau.
+
+**N** ouvre le [carnet de chasse](chasse-inspection.jpg). **I** révèle les parties fragiles des 15 colosses. Deux composants d’une même espèce permettent de forger son talisman avec **F**.
+
+### Modifier le jeu
+
+Téléchargez et décompressez [la branche principale](https://github.com/redchift-odt/vesper/archive/refs/heads/main.zip) ou créez un fork pour proposer vos changements. Importez [project.godot](outputs/VesperGodot/project.godot) dans Godot 4.8. Les sources du village se trouvent dans [haven.gd](outputs/VesperGodot/haven.gd), [refuge.gd](outputs/VesperGodot/refuge.gd) et [river.gd](outputs/VesperGodot/river.gd).
+
 ## The Company
 
 ![Sélection des dix héros](outputs/Company.jpg)
